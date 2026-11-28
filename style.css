@@ -97,7 +97,7 @@ textarea.voix { border-color: #3b4a85; background: #0c1430; }
 .ajout { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 13px; color: var(--doux); }
 .origine { background: var(--nuit2); border-radius: 10px; padding: 8px 12px; margin-bottom: 12px; font-size: 14px; }
 .origine summary { cursor: pointer; color: var(--doux); font-weight: 600; }
-.actions { display: flex; flex-direction: column; gap: 10px; position: sticky; bottom: 8px; box-shadow: 0 -6px 30px rgba(0,0,0,0.5); }
+.actions { display: flex; flex-direction: column; gap: 10px; }
 
 .execution .etat { font-weight: 700; margin-bottom: 6px; }
 .etapes { margin: 6px 0 10px; padding-left: 22px; font-size: 14px; color: var(--doux); }
