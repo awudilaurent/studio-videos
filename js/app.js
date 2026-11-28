@@ -1,0 +1,422 @@
+// Studio : l'app qui pilote « Tech en 60 » et « Verset du jour » via GitHub (Actions + fichiers du dépôt).
+import {creerClient} from './github.js';
+import {dateFr, depuis, h, taille, toast, vider} from './dom.js';
+import {controles, dureeEstimee, editeur, modeleDepuisTitres, scriptFinal, versModele} from './editeur.js';
+
+// ---------- Réglages ----------
+const CLE_CONFIG = 'studio.config';
+const DEFAUT = {token: '', proprietaire: 'awudilaurent', depotTech: 'actu-tech-ia', depotVerset: 'verset-du-jour', workflowVerset: 'quotidien.yml'};
+let cfg = {...DEFAUT, ...JSON.parse(localStorage.getItem(CLE_CONFIG) || '{}')};
+let gh = creerClient(cfg);
+const enregistrerConfig = () => { localStorage.setItem(CLE_CONFIG, JSON.stringify(cfg)); gh = creerClient(cfg); };
+
+const main = document.getElementById('contenu');
+const aujourdhui = () => new Date().toISOString().slice(0, 10); // Lomé = UTC
+let onglet = location.hash.slice(1) || 'tech';
+let dateTech = aujourdhui();
+let minuteries = [];
+const arreterSuivis = () => { minuteries.forEach(clearInterval); minuteries = []; };
+
+const local = {
+  lire: (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
+  ecrire: (k, v) => localStorage.setItem(k, JSON.stringify(v)),
+  effacer: (k) => localStorage.removeItem(k),
+};
+
+// ---------- Navigation ----------
+const ONGLETS = [['tech', 'Tech en 60'], ['verset', 'Verset du jour'], ['reglages', '⚙']];
+const nav = () => vider(document.getElementById('onglets'), ONGLETS.map(([id, nom]) =>
+  h('a', {href: `#${id}`, class: id === onglet ? 'actif' : ''}, nom)));
+
+window.addEventListener('hashchange', () => { onglet = location.hash.slice(1) || 'tech'; afficher(); });
+
+const afficher = async () => {
+  arreterSuivis();
+  if (!cfg.token && onglet !== 'reglages') { onglet = 'reglages'; }
+  nav();
+  try {
+    if (onglet === 'tech') await vueTech();
+    else if (onglet === 'verset') await vueVerset();
+    else vueReglages();
+  } catch (e) {
+    console.error(e);
+    vider(main, h('section', {class: 'bloc erreur'}, h('h3', {}, 'Oups'), h('p', {}, e.message),
+      e.statut === 401 || e.statut === 403 ? h('a', {href: '#reglages', class: 'bouton'}, 'Vérifier ma clé GitHub') : h('button', {onclick: afficher}, 'Réessayer')));
+  }
+};
+
+// ---------- Suivi d'une exécution GitHub Actions ----------
+const ICONES = {queued: '⏳', in_progress: '⚙️', completed: '✔', waiting: '⏳', pending: '⏳'};
+const carteExecution = (run, taches) => {
+  const etapes = (taches?.[0]?.steps ?? []).filter((s) => !/^(Set up job|Post |Complete job)/.test(s.name));
+  return h('div', {class: 'execution'},
+    h('div', {class: 'etat'}, run.status === 'completed' ? (run.conclusion === 'success' ? '✔ Terminé' : `✖ ${run.conclusion === 'cancelled' ? 'Annulé' : 'Échec'}`) : `${ICONES[run.status] ?? '⏳'} En cours… (${depuis(run.run_started_at ?? run.created_at).replace('il y a ', '')})`),
+    etapes.length ? h('ol', {class: 'etapes'}, etapes.map((s) => h('li', {class: s.status === 'completed' ? (s.conclusion === 'success' || s.conclusion === 'skipped' ? 'fait' : 'rate') : s.status === 'in_progress' ? 'encours' : ''}, s.name))) : null,
+    h('a', {href: run.html_url, target: '_blank', rel: 'noopener', class: 'petit'}, 'Voir le détail sur GitHub ↗'));
+};
+
+// Attend qu'une exécution démarre (après un clic) puis suit ses étapes jusqu'à la fin
+const suivre = ({depot, workflow, filtre, depuisT, zone, titre, auFini}) => {
+  let idRun = null;
+  const tour = async () => {
+    try {
+      let run;
+      if (!idRun) {
+        const runs = await gh.executions(depot, workflow, 10);
+        run = runs.find((r) => filtre(r) && new Date(r.created_at).getTime() >= depuisT - 90_000);
+        if (!run) { vider(zone, h('section', {class: 'bloc attente'}, h('h3', {}, titre), h('p', {}, '⏳ Démarrage sur GitHub… (jusqu\'à 1 minute)'))); return; }
+        idRun = run.id;
+      } else {
+        run = await gh.api(`/repos/${cfg.proprietaire}/${depot}/actions/runs/${idRun}`);
+      }
+      const taches = await gh.taches(depot, idRun).catch(() => []);
+      vider(zone, h('section', {class: 'bloc attente'}, h('h3', {}, titre), carteExecution(run, taches)));
+      if (run.status === 'completed') {
+        arreterSuivis();
+        if (run.conclusion === 'success') toast('C\'est prêt ✔', 'ok'); else toast('La fabrication a échoué : ouvre le détail sur GitHub.', 'erreur');
+        setTimeout(() => auFini(run), 1500);
+      }
+    } catch (e) { console.warn(e); }
+  };
+  tour();
+  minuteries.push(setInterval(tour, 8000));
+};
+
+// ====================================================================================
+// TECH EN 60
+// ====================================================================================
+const cleAttente = (date) => `studio.attente.${date}`;
+const cleBrouillonLocal = (date) => `studio.edition.${date}`;
+const cleChoix = (date) => `studio.choix.${date}`;
+
+const vueTech = async () => {
+  vider(main, h('p', {class: 'chargement'}, 'Chargement…'));
+  const D = cfg.depotTech;
+  const date = dateTech;
+  const [script, titres, videos, runs] = await Promise.all([
+    gh.lireJson(D, `data/${date}.json`),
+    gh.lireJson(D, `brouillons/${date}.json`),
+    gh.liste(D, '', 'videos').catch(() => null),
+    gh.executions(D, 'rendu.yml', 20).catch(() => []),
+  ]);
+
+  const zoneVideo = h('div');
+  const zoneTravail = h('div');
+  vider(main,
+    h('div', {class: 'barre-date'},
+      h('label', {}, '📅 ', h('input', {type: 'date', value: date, max: aujourdhui(), onchange: (e) => { dateTech = e.target.value || aujourdhui(); afficher(); }})),
+      h('span', {class: 'jour'}, dateFr(date)),
+      h('button', {class: 'mini', title: 'Actualiser', onclick: afficher}, '↻')),
+    zoneVideo, zoneTravail,
+    h('section', {class: 'bloc'}, h('h3', {}, '🗂 Vidéos des 7 derniers jours'), listeVideos(videos)));
+
+  // 1. Vidéo du jour (en fabrication, prête, ou en échec)
+  const runDate = runs.find((r) => r.display_title?.includes(date));
+  const attente = local.lire(cleAttente(date));
+  const video = videos?.find((f) => f.name === `${date}.mp4`);
+  if ((runDate && runDate.status !== 'completed') || (attente && (!runDate || new Date(runDate.created_at).getTime() < attente - 90_000))) {
+    suivre({depot: D, workflow: 'rendu.yml', filtre: (r) => r.display_title?.includes(date), depuisT: attente ?? new Date(runDate.created_at).getTime(),
+      zone: zoneVideo, titre: '🎬 Fabrication de la vidéo', auFini: () => { local.effacer(cleAttente(date)); afficher(); }});
+  } else {
+    if (attente) local.effacer(cleAttente(date));
+    if (runDate?.conclusion && runDate.conclusion !== 'success' && (!video || new Date(runDate.created_at) > new Date(video.lastModified ?? 0))) {
+      zoneVideo.append(h('section', {class: 'bloc erreur'}, h('h3', {}, '✖ La dernière fabrication a échoué'),
+        h('p', {}, 'Ouvre le détail pour voir l\'étape en rouge, corrige le script puis relance.'),
+        h('a', {href: runDate.html_url, target: '_blank', rel: 'noopener'}, 'Voir le détail sur GitHub ↗')));
+    }
+    if (video) zoneVideo.append(await carteVideo(D, video));
+  }
+
+  // 2. Travail du jour : éditer le script, ou choisir les infos, ou récupérer les titres
+  const edition = local.lire(cleBrouillonLocal(date));
+  if (edition && (!script || edition.sha === script.sha)) rendreEditeur(zoneTravail, date, edition.modele, script?.sha ?? null, titres?.data, true);
+  else if (script) { local.effacer(cleBrouillonLocal(date)); rendreEditeur(zoneTravail, date, versModele(script.data), script.sha, titres?.data, false); }
+  else if (titres) rendreChoix(zoneTravail, date, titres.data);
+  else rendreSansTitres(zoneTravail, date);
+};
+
+const rendreSansTitres = (zone, date) => {
+  const lancer = async (bouton) => {
+    bouton.disabled = true;
+    try {
+      await gh.lancer(cfg.depotTech, 'brouillon.yml');
+      suivre({depot: cfg.depotTech, workflow: 'brouillon.yml', filtre: () => true, depuisT: Date.now(), zone, titre: '📰 Récupération des titres',
+        auFini: afficher});
+    } catch (e) { toast(e.message, 'erreur'); bouton.disabled = false; }
+  };
+  const b = h('button', {class: 'principal', onclick: (e) => lancer(e.currentTarget)}, '📰 Récupérer les titres maintenant');
+  vider(zone, h('section', {class: 'bloc'}, h('h3', {}, 'Pas encore de titres pour ce jour'),
+    h('p', {}, 'Chaque matin à 5 h 30, GitHub récupère automatiquement les titres tech et IA des flux RSS. Tu peux aussi le faire maintenant.'),
+    date === aujourdhui() ? b : h('p', {class: 'petit'}, 'La récupération ne fonctionne que pour aujourd\'hui.')));
+};
+
+// ---------- Choix des infos ----------
+const rendreChoix = (zone, date, titres) => {
+  const choisis = new Set(local.lire(cleChoix(date)) ?? []);
+  let filtre = 'tout';
+  const items = titres.items ?? [];
+  const liste = h('div', {class: 'titres'});
+  const compteur = h('div', {class: 'compteur-choix'});
+  const bouton = h('button', {class: 'principal', onclick: () => {
+    const sel = [...choisis].map((id) => items.find((i) => i.id === id)).filter(Boolean);
+    if (!sel.length) return toast('Choisis au moins une info.');
+    const modele = modeleDepuisTitres(date, sel);
+    local.ecrire(cleBrouillonLocal(date), {modele, sha: null});
+    rendreEditeur(zone, date, modele, null, titres, true);
+    window.scrollTo({top: zone.offsetTop - 10, behavior: 'smooth'});
+  }});
+
+  const maj = () => {
+    local.ecrire(cleChoix(date), [...choisis]);
+    const sel = items.filter((i) => choisis.has(i.id));
+    const afrique = sel.some((i) => i.afrique);
+    compteur.textContent = `${sel.length}/3 choisie(s) ${sel.length ? (afrique ? '· dont une info Afrique ✔' : '· pense à une info Afrique') : ''}`;
+    bouton.textContent = `✍️ Préparer le script (${sel.length})`;
+    bouton.disabled = !sel.length;
+  };
+  const dessiner = () => vider(liste, items
+    .filter((i) => filtre === 'tout' || (filtre === 'afrique' && i.afrique) || (filtre === 'ia' && i.ia) || (filtre === 'fr' && i.langue === 'fr') || (filtre === 'choisis' && choisis.has(i.id)))
+    .map((i) => {
+      const caseC = h('input', {type: 'checkbox', checked: choisis.has(i.id)});
+      caseC.addEventListener('change', () => {
+        if (caseC.checked) { if (choisis.size >= 4) { caseC.checked = false; return toast('4 infos maximum.'); } choisis.add(i.id); } else choisis.delete(i.id);
+        carte.classList.toggle('choisi', caseC.checked);
+        maj();
+      });
+      const carte = h('label', {class: `titre-rss${choisis.has(i.id) ? ' choisi' : ''}`},
+        caseC,
+        h('div', {},
+          h('div', {class: 'meta'}, h('b', {}, i.source), i.langue === 'en' ? h('span', {class: 'badge'}, 'EN') : null,
+            i.afrique ? h('span', {class: 'badge afrique'}, 'AFRIQUE') : null, i.ia ? h('span', {class: 'badge ia'}, 'IA') : null,
+            i.date ? h('span', {class: 'petit'}, depuis(i.date)) : null),
+          h('div', {class: 'titre'}, i.titre),
+          i.resume ? h('div', {class: 'resume'}, i.resume) : null,
+          i.lien ? h('a', {href: i.lien, target: '_blank', rel: 'noopener', class: 'petit', onclick: (e) => e.stopPropagation()}, 'Lire l\'article ↗') : null));
+      return carte;
+    }));
+
+  const filtres = h('div', {class: 'filtres'}, [['tout', 'Tout'], ['afrique', 'Afrique'], ['ia', 'IA'], ['fr', 'En français'], ['choisis', 'Choisis']].map(([k, nom]) => {
+    const b = h('button', {class: `puce${k === filtre ? ' actif' : ''}`, onclick: () => { filtre = k; [...filtres.children].forEach((x) => x.classList.toggle('actif', x === b)); dessiner(); }}, nom);
+    return b;
+  }));
+  const ko = (titres.flux ?? []).filter((f) => !f.ok);
+  vider(zone, h('section', {class: 'bloc'},
+    h('h3', {}, `📰 Choisis tes 3 infos (${items.length} titres)`),
+    h('p', {class: 'petit'}, `Récupérés ${depuis(titres.genere)}. Conseil : 2 infos tech/IA + 1 info Afrique. Vérifie toujours dans l'article.`),
+    ko.length ? h('p', {class: 'petit avert'}, `Flux indisponibles : ${ko.map((f) => f.source).join(', ')}`) : null,
+    filtres, liste,
+    h('div', {class: 'barre-action'}, compteur, bouton)));
+  dessiner();
+  maj();
+};
+
+// ---------- Édition du script ----------
+const rendreEditeur = (zone, date, modele, shaInitial, titres, nonEnregistre) => {
+  let sha = shaInitial;
+  const D = cfg.depotTech;
+  const etat = h('div', {class: 'etat-script'});
+  const listeControles = h('div', {class: 'controles'});
+  const publier = h('input', {type: 'checkbox'});
+
+  const majInfos = (m) => {
+    const d = dureeEstimee(m);
+    const {bloquants, conseils} = controles(m);
+    vider(etat,
+      h('span', {class: `badge statut ${m.statut}`}, m.statut === 'valide' ? 'VALIDÉ' : 'BROUILLON'),
+      h('span', {class: d > 75 ? 'avert' : ''}, `⏱ ≈ ${d} s`),
+      nonEnregistre ? h('span', {class: 'petit avert'}, '● modifications non enregistrées') : h('span', {class: 'petit ok'}, '✔ enregistré'));
+    vider(listeControles,
+      bloquants.map((b) => h('div', {class: 'ctrl bloquant'}, '✖ ', b)),
+      conseils.map((c) => h('div', {class: 'ctrl conseil'}, '💡 ', c)));
+  };
+  const surChangement = (m) => {
+    nonEnregistre = true;
+    local.ecrire(cleBrouillonLocal(date), {modele: m, sha});
+    majInfos(m);
+  };
+
+  const enregistrer = async (statut) => {
+    const script = scriptFinal(modele, statut);
+    const r = await gh.ecrireJson(D, `data/${date}.json`, script, sha, `Script du ${date} (${statut})`);
+    sha = r.content.sha;
+    modele.statut = statut;
+    nonEnregistre = false;
+    local.effacer(cleBrouillonLocal(date));
+    majInfos(modele);
+  };
+  const action = (fn) => async (e) => {
+    const b = e.currentTarget;
+    b.disabled = true;
+    try { await fn(); } catch (err) {
+      toast(err.statut === 409 ? 'Le fichier a changé sur GitHub entre-temps : actualise la page.' : err.message, 'erreur');
+    } finally { b.disabled = false; }
+  };
+  const fabriquer = async (statut, avecPublication) => {
+    await enregistrer(statut);
+    await gh.lancer(D, 'rendu.yml', {date, publier: avecPublication ? 'true' : 'false'});
+    local.ecrire(cleAttente(date), Date.now());
+    toast('Fabrication lancée sur GitHub (5 à 10 min).', 'ok');
+    afficher();
+  };
+
+  vider(zone, h('section', {class: 'bloc entete-script'},
+    h('h3', {}, '✍️ Script du jour'),
+    etat,
+    h('p', {class: 'petit'}, 'Reformule avec tes mots, vérifie chaque chiffre dans la source, puis valide.'),
+    listeControles),
+  editeur(modele, {surChangement}),
+  h('section', {class: 'bloc actions'},
+    h('button', {onclick: action(async () => { await enregistrer('brouillon'); toast('Enregistré ✔', 'ok'); })}, '💾 Enregistrer'),
+    h('button', {onclick: action(() => fabriquer('brouillon', false))}, '🎬 Vidéo test (avec bandeau rouge)'),
+    h('label', {class: 'case'}, publier, ' Publier sur YouTube dès qu\'elle est prête'),
+    h('button', {class: 'principal', onclick: action(async () => {
+      const {bloquants} = controles(modele);
+      if (bloquants.length) { toast(`À corriger d'abord : ${bloquants[0]}`, 'erreur'); return; }
+      if (!confirm('As-tu vérifié chaque fait, chiffre et citation dans les sources ?\n\nLa vidéo sera fabriquée sans bandeau' + (publier.checked ? ' puis publiée sur YouTube.' : '.'))) return;
+      await fabriquer('valide', publier.checked);
+    })}, '✅ Valider et fabriquer la vidéo'),
+    titres ? h('button', {class: 'discret', onclick: () => {
+      if (!confirm('Revenir au choix des infos ? Tes modifications non enregistrées seront perdues.')) return;
+      local.effacer(cleBrouillonLocal(date));
+      rendreChoix(zone, date, titres);
+    }}, '↺ Changer les infos choisies') : null));
+  majInfos(modele);
+};
+
+// ---------- Vidéos ----------
+const carteVideo = async (depot, fichier) => {
+  const date = fichier.name.replace('.mp4', '');
+  const meta = (await gh.lireJson(depot, `${date}.json`, 'videos').catch(() => null))?.data ?? {};
+  const lecteur = h('div', {class: 'lecteur'});
+  const charger = async (b) => {
+    b.disabled = true;
+    b.textContent = '⏳ Téléchargement…';
+    try {
+      const blob = await gh.blob(depot, fichier.name, 'videos');
+      const url = URL.createObjectURL(new Blob([blob], {type: 'video/mp4'}));
+      const nom = `tech-en-60-${date}.mp4`;
+      const fichierPartage = new File([blob], nom, {type: 'video/mp4'});
+      vider(lecteur,
+        h('video', {src: url, controls: true, playsInline: true, preload: 'metadata'}),
+        h('div', {class: 'boutons'},
+          h('a', {href: url, download: nom, class: 'bouton principal'}, '⬇ Télécharger'),
+          navigator.canShare?.({files: [fichierPartage]}) ? h('button', {onclick: () => navigator.share({files: [fichierPartage], title: meta.titre ?? nom}).catch(() => {})}, '📤 Partager (WhatsApp, TikTok…)') : null));
+    } catch (e) { toast(e.message, 'erreur'); b.disabled = false; b.textContent = '▶ Réessayer'; }
+  };
+  const copier = (texte) => navigator.clipboard.writeText(texte).then(() => toast('Copié ✔', 'ok'));
+  return h('section', {class: 'bloc video'},
+    h('h3', {}, '🎬 Vidéo prête', meta.statut && meta.statut !== 'valide' ? h('span', {class: 'badge statut brouillon'}, 'TEST') : null),
+    meta.titre ? h('p', {}, h('b', {}, meta.titre)) : null,
+    meta.youtube ? h('p', {}, '▶ ', h('a', {href: meta.youtube, target: '_blank', rel: 'noopener'}, 'Voir sur YouTube ↗')) : null,
+    lecteur.appendChild(h('button', {class: 'principal', onclick: (e) => charger(e.currentTarget)}, `▶ Afficher la vidéo (${taille(fichier.size)})`)) && lecteur,
+    meta.description ? h('div', {class: 'boutons'},
+      h('button', {class: 'mini', onclick: () => copier(meta.titre ?? '')}, '📋 Copier le titre'),
+      h('button', {class: 'mini', onclick: () => copier(meta.description)}, '📋 Copier la description')) : null);
+};
+
+const listeVideos = (videos) => {
+  const mp4 = (videos ?? []).filter((f) => /^\d{4}-\d{2}-\d{2}\.mp4$/.test(f.name)).sort((a, b) => b.name.localeCompare(a.name));
+  if (!mp4.length) return h('p', {class: 'petit'}, 'Aucune vidéo pour l\'instant.');
+  return h('ul', {class: 'liste-videos'}, mp4.map((f) => {
+    const d = f.name.replace('.mp4', '');
+    return h('li', {}, h('a', {href: '#tech', onclick: (e) => { e.preventDefault(); dateTech = d; afficher(); window.scrollTo({top: 0}); }}, dateFr(d)), h('span', {class: 'petit'}, taille(f.size)));
+  }));
+};
+
+// ====================================================================================
+// VERSET DU JOUR
+// ====================================================================================
+const vueVerset = async () => {
+  vider(main, h('p', {class: 'chargement'}, 'Chargement…'));
+  const V = cfg.depotVerset;
+  const runs = await gh.executions(V, cfg.workflowVerset, 10);
+  const zoneSuivi = h('div');
+  const dernier = runs[0];
+  const artefacts = dernier ? await gh.artefacts(V, dernier.id).catch(() => []) : [];
+  const relancer = async (b) => {
+    if (!confirm('Relancer maintenant le Verset du jour ?\n\nAttention : cela fabrique ET publie une nouvelle vidéo sur YouTube.')) return;
+    b.disabled = true;
+    try {
+      await gh.lancer(V, cfg.workflowVerset);
+      suivre({depot: V, workflow: cfg.workflowVerset, filtre: () => true, depuisT: Date.now(), zone: zoneSuivi, titre: '🙏 Verset du jour', auFini: afficher});
+    } catch (e) { toast(e.message, 'erreur'); b.disabled = false; }
+  };
+  vider(main,
+    zoneSuivi,
+    h('section', {class: 'bloc'},
+      h('h3', {}, '🙏 Verset du jour'),
+      h('p', {class: 'petit'}, 'Fabriqué et publié automatiquement chaque jour à 6 h (heure de Lomé).'),
+      dernier ? carteExecution(dernier, null) : h('p', {}, 'Aucune exécution pour l\'instant.'),
+      artefacts.filter((a) => !a.expired).length
+        ? h('p', {}, h('a', {href: dernier.html_url, target: '_blank', rel: 'noopener', class: 'bouton principal'}, '⬇ Télécharger la vidéo (sur GitHub)'),
+          h('br'), h('span', {class: 'petit'}, 'S\'ouvre sur GitHub : en bas de la page, rubrique « Artifacts ».'))
+        : null,
+      h('button', {onclick: (e) => relancer(e.currentTarget)}, '🔁 Relancer maintenant')),
+    h('section', {class: 'bloc'},
+      h('h3', {}, 'Historique'),
+      h('ul', {class: 'historique'}, runs.map((r) => h('li', {},
+        h('span', {}, r.status !== 'completed' ? '⏳' : r.conclusion === 'success' ? '✔' : '✖'),
+        h('a', {href: r.html_url, target: '_blank', rel: 'noopener'}, dateFr(r.created_at, true)),
+        h('span', {class: 'petit'}, r.event === 'schedule' ? 'auto' : 'manuel'))))));
+  if (dernier && dernier.status !== 'completed') {
+    suivre({depot: V, workflow: cfg.workflowVerset, filtre: (r) => r.id === dernier.id, depuisT: new Date(dernier.created_at).getTime(), zone: zoneSuivi, titre: '🙏 En cours', auFini: afficher});
+  }
+};
+
+// ====================================================================================
+// RÉGLAGES
+// ====================================================================================
+const vueReglages = () => {
+  const champ = (cle, libelle, type = 'text') => {
+    const el = h('input', {type, value: cfg[cle] ?? '', autocomplete: 'off', spellcheck: false});
+    el.addEventListener('change', () => { cfg[cle] = el.value.trim(); enregistrerConfig(); });
+    return h('label', {class: 'champ'}, h('span', {}, libelle), el);
+  };
+  const resultat = h('div', {class: 'controles'});
+  const tester = async () => {
+    vider(resultat, h('p', {}, 'Test en cours…'));
+    const lignes = [];
+    const essai = async (nom, fn) => { try { await fn(); lignes.push(h('div', {class: 'ctrl ok'}, '✔ ', nom)); } catch (e) { lignes.push(h('div', {class: 'ctrl bloquant'}, '✖ ', nom, ' : ', e.message)); } };
+    await essai(`Dépôt ${cfg.depotTech} (lecture)`, () => gh.depot(cfg.depotTech));
+    await essai(`Actions de ${cfg.depotTech}`, () => gh.executions(cfg.depotTech, 'rendu.yml', 1));
+    await essai(`Dépôt ${cfg.depotVerset} (lecture)`, () => gh.depot(cfg.depotVerset));
+    await essai(`Actions de ${cfg.depotVerset}`, () => gh.executions(cfg.depotVerset, cfg.workflowVerset, 1));
+    vider(resultat, lignes);
+  };
+  vider(main,
+    h('section', {class: 'bloc'},
+      h('h3', {}, '🔑 Ta clé GitHub'),
+      h('p', {}, 'L\'app parle directement à GitHub avec une clé personnelle. Elle reste enregistrée uniquement sur cet appareil.'),
+      h('ol', {class: 'aide'},
+        h('li', {}, 'Ouvre ', h('a', {href: 'https://github.com/settings/personal-access-tokens/new', target: '_blank', rel: 'noopener'}, 'github.com → Nouvelle clé (fine-grained) ↗')),
+        h('li', {}, 'Nom : « Studio ». Expiration : 1 an (note la date pour la renouveler).'),
+        h('li', {}, 'Repository access : « Only select repositories » → ', h('b', {}, `${cfg.depotTech}`), ' et ', h('b', {}, `${cfg.depotVerset}`), '.'),
+        h('li', {}, 'Permissions → Repository : ', h('b', {}, 'Actions : Read and write'), ' et ', h('b', {}, 'Contents : Read and write'), '.'),
+        h('li', {}, 'Clique « Generate token », copie la clé et colle-la ci-dessous.')),
+      champ('token', 'Clé GitHub (commence par github_pat_)', 'password'),
+      h('div', {class: 'boutons'},
+        h('button', {class: 'principal', onclick: async () => { enregistrerConfig(); await tester(); }}, 'Enregistrer et tester'),
+        h('button', {class: 'discret', onclick: () => { if (confirm('Effacer la clé de cet appareil ?')) { cfg.token = ''; enregistrerConfig(); vueReglages(); } }}, 'Effacer la clé')),
+      resultat),
+    h('section', {class: 'bloc'},
+      h('h3', {}, 'Dépôts'),
+      champ('proprietaire', 'Compte GitHub'),
+      champ('depotTech', 'Dépôt Tech en 60'),
+      champ('depotVerset', 'Dépôt Verset du jour'),
+      champ('workflowVerset', 'Workflow du Verset')),
+    h('section', {class: 'bloc'},
+      h('h3', {}, '📲 Installer l\'app'),
+      boutonInstaller ?? h('p', {class: 'petit'}, 'Android / Chrome : menu ⋮ → « Installer l\'application ». iPhone : bouton Partager → « Sur l\'écran d\'accueil ».')),
+    h('p', {class: 'petit centre'}, 'Studio · version 1.0'));
+};
+
+// ---------- Installation (PWA) ----------
+let boutonInstaller = null;
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  boutonInstaller = h('button', {class: 'principal', onclick: async () => { await e.prompt(); boutonInstaller = null; if (onglet === 'reglages') vueReglages(); }}, '📲 Installer Studio sur cet appareil');
+  if (onglet === 'reglages') vueReglages();
+});
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
+
+afficher();
