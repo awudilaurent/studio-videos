@@ -213,7 +213,7 @@ const rendreChoix = (zone, date, titres) => {
         h('div', {class: 'meta'}, h('b', {}, i.source), i.langue === 'en' ? h('span', {class: 'badge'}, 'EN') : null, i.afrique ? h('span', {class: 'badge afrique'}, 'AFRIQUE') : null),
         h('div', {class: 'titre'}, i.titre),
         h('div', {class: 'raisons'}, i.raisons.join(' · ')),
-        i.lien ? h('a', {href: i.lien, target: '_blank', rel: 'noopener', class: 'petit'}, 'Lire l'article ↗') : null);
+        i.lien ? h('a', {href: i.lien, target: '_blank', rel: 'noopener', class: 'petit'}, 'Lire l’article ↗') : null);
     })),
     h('button', {class: 'principal large', onclick: () => preparer(proposes)}, '✅ Utiliser cette sélection'),
     h('p', {class: 'petit centre'}, 'Ou change les infos dans la liste ci-dessous.')) : null;
@@ -415,7 +415,7 @@ const vueReglages = () => {
       h('p', {}, 'L\'app parle directement à GitHub avec une clé personnelle. Elle reste enregistrée uniquement sur cet appareil.'),
       h('ol', {class: 'aide'},
         h('li', {}, 'Ouvre ', h('a', {href: 'https://github.com/settings/personal-access-tokens/new', target: '_blank', rel: 'noopener'}, 'github.com → Nouvelle clé (fine-grained) ↗')),
-        h('li', {}, 'Nom : « Studio » (ou un autre nom s'il est déjà pris). Expiration : choisis « 90 days » (si tu choisis « Custom », il faut remplir la date).'),
+        h('li', {}, 'Nom : « Studio » (ou un autre nom s’il est déjà pris). Expiration : choisis « 90 days » (si tu choisis « Custom », il faut remplir la date).'),
         h('li', {}, 'Repository access : « Only select repositories » → ', h('b', {}, `${cfg.depotTech}`), ' et ', h('b', {}, `${cfg.depotVerset}`), '.'),
         h('li', {}, 'Permissions : clique sur ', h('b', {}, '« Add permissions »'), ' et ajoute ', h('b', {}, 'Actions'), ' et ', h('b', {}, 'Contents'), ', chacune en ', h('b', {}, 'Read and write'), '.'),
         h('li', {}, 'Clique « Generate token », copie la clé et colle-la ci-dessous.')),
