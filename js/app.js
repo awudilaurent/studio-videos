@@ -152,19 +152,22 @@ const rendreSansTitres = (zone, date) => {
 
 // ---------- Choix des infos ----------
 const rendreChoix = (zone, date, titres) => {
-  const choisis = new Set(local.lire(cleChoix(date)) ?? []);
+  const items = (titres.items ?? []).filter((i) => i.note !== -99) // bons plans / promos écartés
+    .sort((a, b) => (b.note ?? 0) - (a.note ?? 0) || (b.date ?? '').localeCompare(a.date ?? ''));
+  const proposes = (titres.selection ?? []).filter((id) => items.some((i) => i.id === id));
+  const choisis = new Set(local.lire(cleChoix(date)) ?? proposes);
   let filtre = 'tout';
-  const items = titres.items ?? [];
   const liste = h('div', {class: 'titres'});
   const compteur = h('div', {class: 'compteur-choix'});
-  const bouton = h('button', {class: 'principal', onclick: () => {
-    const sel = [...choisis].map((id) => items.find((i) => i.id === id)).filter(Boolean);
+  const preparer = (ids) => {
+    const sel = ids.map((id) => items.find((i) => i.id === id)).filter(Boolean);
     if (!sel.length) return toast('Choisis au moins une info.');
     const modele = modeleDepuisTitres(date, sel);
     local.ecrire(cleBrouillonLocal(date), {modele, sha: null});
     rendreEditeur(zone, date, modele, null, titres, true);
     window.scrollTo({top: zone.offsetTop - 10, behavior: 'smooth'});
-  }});
+  };
+  const bouton = h('button', {class: 'principal', onclick: () => preparer([...choisis])});
 
   const maj = () => {
     local.ecrire(cleChoix(date), [...choisis]);
@@ -191,6 +194,7 @@ const rendreChoix = (zone, date, titres) => {
             i.date ? h('span', {class: 'petit'}, depuis(i.date)) : null),
           h('div', {class: 'titre'}, i.titre),
           i.resume ? h('div', {class: 'resume'}, i.resume) : null,
+          i.raisons?.length ? h('div', {class: 'raisons'}, `★ ${i.note} · ${i.raisons.join(' · ')}`) : null,
           i.lien ? h('a', {href: i.lien, target: '_blank', rel: 'noopener', class: 'petit', onclick: (e) => e.stopPropagation()}, 'Lire l\'article ↗') : null));
       return carte;
     }));
@@ -200,8 +204,21 @@ const rendreChoix = (zone, date, titres) => {
     return b;
   }));
   const ko = (titres.flux ?? []).filter((f) => !f.ok);
-  vider(zone, h('section', {class: 'bloc'},
-    h('h3', {}, `📰 Choisis tes 3 infos (${items.length} titres)`),
+  const carteSelection = proposes.length ? h('section', {class: 'bloc selection'},
+    h('h3', {}, '✨ Sélection du jour'),
+    h('p', {class: 'petit'}, 'Choisie automatiquement : sujets repris par plusieurs médias, IA, Afrique, en français, récents. Les bons plans et promos sont écartés.'),
+    h('ol', {class: 'proposes'}, proposes.map((id) => {
+      const i = items.find((x) => x.id === id);
+      return h('li', {},
+        h('div', {class: 'meta'}, h('b', {}, i.source), i.langue === 'en' ? h('span', {class: 'badge'}, 'EN') : null, i.afrique ? h('span', {class: 'badge afrique'}, 'AFRIQUE') : null),
+        h('div', {class: 'titre'}, i.titre),
+        h('div', {class: 'raisons'}, i.raisons.join(' · ')),
+        i.lien ? h('a', {href: i.lien, target: '_blank', rel: 'noopener', class: 'petit'}, 'Lire l'article ↗') : null);
+    })),
+    h('button', {class: 'principal large', onclick: () => preparer(proposes)}, '✅ Utiliser cette sélection'),
+    h('p', {class: 'petit centre'}, 'Ou change les infos dans la liste ci-dessous.')) : null;
+  vider(zone, carteSelection, h('section', {class: 'bloc'},
+    h('h3', {}, `📰 Tous les titres (${items.length})`),
     h('p', {class: 'petit'}, `Récupérés ${depuis(titres.genere)}. Conseil : 2 infos tech/IA + 1 info Afrique. Vérifie toujours dans l'article.`),
     ko.length ? h('p', {class: 'petit avert'}, `Flux indisponibles : ${ko.map((f) => f.source).join(', ')}`) : null,
     filtres, liste,
@@ -398,9 +415,9 @@ const vueReglages = () => {
       h('p', {}, 'L\'app parle directement à GitHub avec une clé personnelle. Elle reste enregistrée uniquement sur cet appareil.'),
       h('ol', {class: 'aide'},
         h('li', {}, 'Ouvre ', h('a', {href: 'https://github.com/settings/personal-access-tokens/new', target: '_blank', rel: 'noopener'}, 'github.com → Nouvelle clé (fine-grained) ↗')),
-        h('li', {}, 'Nom : « Studio ». Expiration : 1 an (note la date pour la renouveler).'),
+        h('li', {}, 'Nom : « Studio » (ou un autre nom s'il est déjà pris). Expiration : choisis « 90 days » (si tu choisis « Custom », il faut remplir la date).'),
         h('li', {}, 'Repository access : « Only select repositories » → ', h('b', {}, `${cfg.depotTech}`), ' et ', h('b', {}, `${cfg.depotVerset}`), '.'),
-        h('li', {}, 'Permissions → Repository : ', h('b', {}, 'Actions : Read and write'), ' et ', h('b', {}, 'Contents : Read and write'), '.'),
+        h('li', {}, 'Permissions : clique sur ', h('b', {}, '« Add permissions »'), ' et ajoute ', h('b', {}, 'Actions'), ' et ', h('b', {}, 'Contents'), ', chacune en ', h('b', {}, 'Read and write'), '.'),
         h('li', {}, 'Clique « Generate token », copie la clé et colle-la ci-dessous.')),
       champ('token', 'Clé GitHub (commence par github_pat_)', 'password'),
       h('div', {class: 'boutons'},
@@ -416,7 +433,7 @@ const vueReglages = () => {
     h('section', {class: 'bloc'},
       h('h3', {}, '📲 Installer l\'app'),
       boutonInstaller ?? h('p', {class: 'petit'}, 'Android / Chrome : menu ⋮ → « Installer l\'application ». iPhone : bouton Partager → « Sur l\'écran d\'accueil ».')),
-    h('p', {class: 'petit centre'}, 'Studio · version 1.2'));
+    h('p', {class: 'petit centre'}, 'Studio · version 1.3'));
 };
 
 // ---------- Installation (PWA) ----------

@@ -126,3 +126,10 @@ textarea.voix { border-color: #3b4a85; background: #0c1430; }
   nav a { padding: 6px 8px; font-size: 13px; }
   .ligne { grid-template-columns: 1fr; }
 }
+.raisons { font-size: 12px; color: var(--violet); margin: 2px 0 4px; }
+.bloc.selection { border-color: var(--violet); background: linear-gradient(180deg, #1b1a48, var(--carte)); }
+.proposes { padding-left: 22px; margin: 8px 0 14px; }
+.proposes li { margin-bottom: 12px; }
+.proposes .meta { display: flex; gap: 6px; align-items: center; font-size: 13px; }
+.proposes .titre { font-weight: 700; margin: 2px 0; }
+button.large { width: 100%; padding: 14px; font-size: 17px; }
