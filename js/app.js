@@ -284,7 +284,7 @@ const rendreEditeur = (zone, date, modele, shaInitial, titres, nonEnregistre) =>
 };
 
 // ---------- Vidéos ----------
-const carteVideo = async (depot, fichier) => {
+const carteVideo = async (depot, fichier, prefixe = 'tech-en-60') => {
   const date = fichier.name.replace('.mp4', '');
   const meta = (await gh.lireJson(depot, `${date}.json`, 'videos').catch(() => null))?.data ?? {};
   const lecteur = h('div', {class: 'lecteur'});
@@ -294,7 +294,7 @@ const carteVideo = async (depot, fichier) => {
     try {
       const blob = await gh.blob(depot, fichier.name, 'videos');
       const url = URL.createObjectURL(new Blob([blob], {type: 'video/mp4'}));
-      const nom = `tech-en-60-${date}.mp4`;
+      const nom = `${prefixe}-${date}.mp4`;
       const fichierPartage = new File([blob], nom, {type: 'video/mp4'});
       vider(lecteur,
         h('video', {src: url, controls: true, playsInline: true, preload: 'metadata'}),
@@ -305,7 +305,7 @@ const carteVideo = async (depot, fichier) => {
   };
   const copier = (texte) => navigator.clipboard.writeText(texte).then(() => toast('Copié ✔', 'ok'));
   return h('section', {class: 'bloc video'},
-    h('h3', {}, '🎬 Vidéo prête', meta.statut && meta.statut !== 'valide' ? h('span', {class: 'badge statut brouillon'}, 'TEST') : null),
+    h('h3', {}, `🎬 Vidéo du ${dateFr(date)}`, meta.statut && meta.statut !== 'valide' ? h('span', {class: 'badge statut brouillon'}, 'TEST') : null),
     meta.titre ? h('p', {}, h('b', {}, meta.titre)) : null,
     meta.youtube ? h('p', {}, '▶ ', h('a', {href: meta.youtube, target: '_blank', rel: 'noopener'}, 'Voir sur YouTube ↗')) : null,
     lecteur.appendChild(h('button', {class: 'principal', onclick: (e) => charger(e.currentTarget)}, `▶ Afficher la vidéo (${taille(fichier.size)})`)) && lecteur,
@@ -314,12 +314,12 @@ const carteVideo = async (depot, fichier) => {
       h('button', {class: 'mini', onclick: () => copier(meta.description)}, '📋 Copier la description')) : null);
 };
 
-const listeVideos = (videos) => {
+const listeVideos = (videos, surChoix = (d) => { dateTech = d; afficher(); }) => {
   const mp4 = (videos ?? []).filter((f) => /^\d{4}-\d{2}-\d{2}\.mp4$/.test(f.name)).sort((a, b) => b.name.localeCompare(a.name));
   if (!mp4.length) return h('p', {class: 'petit'}, 'Aucune vidéo pour l\'instant.');
   return h('ul', {class: 'liste-videos'}, mp4.map((f) => {
     const d = f.name.replace('.mp4', '');
-    return h('li', {}, h('a', {href: '#tech', onclick: (e) => { e.preventDefault(); dateTech = d; afficher(); window.scrollTo({top: 0}); }}, dateFr(d)), h('span', {class: 'petit'}, taille(f.size)));
+    return h('li', {}, h('a', {href: '#', onclick: (e) => { e.preventDefault(); surChoix(d); window.scrollTo({top: 0}); }}, dateFr(d)), h('span', {class: 'petit'}, taille(f.size)));
   }));
 };
 
@@ -329,10 +329,16 @@ const listeVideos = (videos) => {
 const vueVerset = async () => {
   vider(main, h('p', {class: 'chargement'}, 'Chargement…'));
   const V = cfg.depotVerset;
-  const runs = await gh.executions(V, cfg.workflowVerset, 10);
+  const [runs, videos] = await Promise.all([gh.executions(V, cfg.workflowVerset, 10), gh.liste(V, '', 'videos').catch(() => null)]);
   const zoneSuivi = h('div');
+  const zoneVideo = h('div');
   const dernier = runs[0];
-  const artefacts = dernier ? await gh.artefacts(V, dernier.id).catch(() => []) : [];
+  const mp4 = (videos ?? []).filter((f) => /^\d{4}-\d{2}-\d{2}\.mp4$/.test(f.name)).sort((a, b) => b.name.localeCompare(a.name));
+  const montrer = async (d) => {
+    const f = mp4.find((x) => x.name === `${d}.mp4`);
+    vider(zoneVideo, f ? await carteVideo(V, f, 'verset-du-jour') : null);
+  };
+  const artefacts = !mp4.length && dernier ? await gh.artefacts(V, dernier.id).catch(() => []) : [];
   const relancer = async (b) => {
     if (!confirm('Relancer maintenant le Verset du jour ?\n\nAttention : cela fabrique ET publie une nouvelle vidéo sur YouTube.')) return;
     b.disabled = true;
@@ -343,6 +349,7 @@ const vueVerset = async () => {
   };
   vider(main,
     zoneSuivi,
+    zoneVideo,
     h('section', {class: 'bloc'},
       h('h3', {}, '🙏 Verset du jour'),
       h('p', {class: 'petit'}, 'Fabriqué et publié automatiquement chaque jour à 6 h (heure de Lomé).'),
@@ -357,7 +364,9 @@ const vueVerset = async () => {
       h('ul', {class: 'historique'}, runs.map((r) => h('li', {},
         h('span', {}, r.status !== 'completed' ? '⏳' : r.conclusion === 'success' ? '✔' : '✖'),
         h('a', {href: r.html_url, target: '_blank', rel: 'noopener'}, dateFr(r.created_at, true)),
-        h('span', {class: 'petit'}, r.event === 'schedule' ? 'auto' : 'manuel'))))));
+        h('span', {class: 'petit'}, r.event === 'schedule' ? 'auto' : 'manuel'))))),
+    mp4.length ? h('section', {class: 'bloc'}, h('h3', {}, '🗂 Vidéos des 7 derniers jours'), listeVideos(videos, montrer)) : null);
+  if (mp4.length) await montrer(mp4[0].name.replace('.mp4', ''));
   if (dernier && dernier.status !== 'completed') {
     suivre({depot: V, workflow: cfg.workflowVerset, filtre: (r) => r.id === dernier.id, depuisT: new Date(dernier.created_at).getTime(), zone: zoneSuivi, titre: '🙏 En cours', auFini: afficher});
   }
@@ -407,7 +416,7 @@ const vueReglages = () => {
     h('section', {class: 'bloc'},
       h('h3', {}, '📲 Installer l\'app'),
       boutonInstaller ?? h('p', {class: 'petit'}, 'Android / Chrome : menu ⋮ → « Installer l\'application ». iPhone : bouton Partager → « Sur l\'écran d\'accueil ».')),
-    h('p', {class: 'petit centre'}, 'Studio · version 1.0'));
+    h('p', {class: 'petit centre'}, 'Studio · version 1.1'));
 };
 
 // ---------- Installation (PWA) ----------
