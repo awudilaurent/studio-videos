@@ -411,7 +411,7 @@ const carteVideo = async (depot, fichier, prefixe = 'tech-en-60') => {
   };
   const copier = (texte) => navigator.clipboard.writeText(texte).then(() => toast('Copié ✔', 'ok'));
   return h('section', {class: 'bloc video'},
-    h('h3', {}, `🎬 Vidéo du ${dateFr(date)}`, meta.statut && meta.statut !== 'valide' ? h('span', {class: 'badge statut brouillon'}, 'TEST') : null),
+    h('h3', {}, `🎬 Vidéo du ${dateFr(date)}`, ['brouillon', 'exemple'].includes(meta.statut) ? h('span', {class: 'badge statut brouillon'}, 'TEST') : null),
     meta.titre ? h('p', {}, h('b', {}, meta.titre)) : null,
     meta.youtube ? h('p', {}, '▶ ', h('a', {href: meta.youtube, target: '_blank', rel: 'noopener'}, 'Voir sur YouTube ↗')) : null,
     lecteur.appendChild(h('button', {class: 'principal', onclick: (e) => charger(e.currentTarget)}, `▶ Afficher la vidéo (${taille(fichier.size)})`)) && lecteur,
