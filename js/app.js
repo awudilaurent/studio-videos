@@ -2,6 +2,7 @@
 import {creerClient} from './github.js';
 import {dateFr, depuis, h, taille, toast, vider} from './dom.js';
 import {controles, dureeEstimee, editeur, modeleDepuisTitres, scriptFinal, versModele} from './editeur.js';
+import {bandeauNotifications, blocNotifications} from './notifications.js';
 
 // ---------- Réglages ----------
 const CLE_CONFIG = 'studio.config';
@@ -113,6 +114,7 @@ const vueTech = async () => {
       h('label', {}, '📅 ', h('input', {type: 'date', value: date, max: aujourdhui(), onchange: (e) => { dateTech = e.target.value || aujourdhui(); afficher(); }})),
       h('span', {class: 'jour'}, dateFr(date)),
       h('button', {class: 'mini', title: 'Actualiser', onclick: afficher}, '↻')),
+    bandeauNotifications(gh, cfg),
     zoneEtat, zoneJour, zoneAvance,
     h('section', {class: 'bloc'}, h('h3', {}, '🗂 Vidéos des 7 derniers jours'), listeVideos(videos)));
 
@@ -513,6 +515,7 @@ const vueReglages = () => {
         h('button', {class: 'principal', onclick: async () => { enregistrerConfig(); await tester(); }}, 'Enregistrer et tester'),
         h('button', {class: 'discret', onclick: () => { if (confirm('Effacer la clé de cet appareil ?')) { cfg.token = ''; enregistrerConfig(); vueReglages(); } }}, 'Effacer la clé')),
       resultat),
+    cfg.token ? h('section', {class: 'bloc'}, h('h3', {}, '🔔 Notifications'), blocNotifications(gh, cfg)) : null,
     h('section', {class: 'bloc'},
       h('h3', {}, 'Dépôts'),
       champ('proprietaire', 'Compte GitHub'),
@@ -522,7 +525,7 @@ const vueReglages = () => {
     h('section', {class: 'bloc'},
       h('h3', {}, '📲 Installer l\'app'),
       boutonInstaller ?? h('p', {class: 'petit'}, 'Android / Chrome : menu ⋮ → « Installer l\'application ». iPhone : bouton Partager → « Sur l\'écran d\'accueil ».')),
-    h('p', {class: 'petit centre'}, 'Studio · version 2.0'));
+    h('p', {class: 'petit centre'}, 'Studio · version 2.1'));
 };
 
 // ---------- Installation (PWA) ----------

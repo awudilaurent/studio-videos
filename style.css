@@ -142,3 +142,5 @@ button.large { width: 100%; padding: 14px; font-size: 17px; }
 .bloc.ok-bloc { border-color: var(--vert); }
 .bloc.avance summary { cursor: pointer; color: var(--doux); font-weight: 600; }
 .bloc.avance[open] summary { margin-bottom: 12px; }
+.bloc.invitation { border-color: var(--orange); }
+.bloc.invitation p { margin-top: 0; }

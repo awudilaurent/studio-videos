@@ -1,7 +1,7 @@
 // Service worker : garde l'interface en cache pour qu'elle s'ouvre instantanément (même hors ligne).
 // Les données (GitHub) ne sont jamais mises en cache : elles sont toujours lues en direct.
-const VERSION = 'studio-v5';
-const FICHIERS = ['./', 'index.html', 'style.css', 'manifest.webmanifest', 'js/app.js', 'js/github.js', 'js/dom.js', 'js/editeur.js',
+const VERSION = 'studio-v6';
+const FICHIERS = ['./', 'index.html', 'style.css', 'manifest.webmanifest', 'js/app.js', 'js/github.js', 'js/dom.js', 'js/editeur.js', 'js/notifications.js',
   'icones/icone.svg', 'icones/icone-192.png', 'icones/icone-512.png'];
 
 self.addEventListener('install', (e) => {
@@ -20,4 +20,21 @@ self.addEventListener('fetch', (e) => {
       return r;
     }).catch(() => caches.match(e.request).then((r) => r ?? caches.match('index.html'))),
   );
+});
+
+// ---------- Notifications (envoyées par GitHub quand une vidéo est prête, publiée, ou en cas de problème) ----------
+self.addEventListener('push', (e) => {
+  let d = {titre: 'Studio', texte: '', lien: './'};
+  try { d = {...d, ...e.data.json()}; } catch { /* message vide */ }
+  e.waitUntil(self.registration.showNotification(d.titre, {
+    body: d.texte, icon: 'icones/icone-192.png', badge: 'icones/icone-192.png', data: {lien: d.lien}, tag: d.titre, renotify: true,
+  }));
+});
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const lien = e.notification.data?.lien ?? './';
+  e.waitUntil(self.clients.matchAll({type: 'window', includeUncontrolled: true}).then((fenetres) => {
+    for (const f of fenetres) if (f.url.includes('/studio-videos/')) { f.navigate(lien); return f.focus(); }
+    return self.clients.openWindow(lien);
+  }));
 });
