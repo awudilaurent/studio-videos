@@ -133,3 +133,12 @@ textarea.voix { border-color: #3b4a85; background: #0c1430; }
 .proposes .meta { display: flex; gap: 6px; align-items: center; font-size: 13px; }
 .proposes .titre { font-weight: 700; margin: 2px 0; }
 button.large { width: 100%; padding: 14px; font-size: 17px; }
+.infos-jour { padding-left: 22px; margin: 6px 0 0; }
+.infos-jour li { margin-bottom: 14px; }
+.infos-jour .meta { display: flex; gap: 8px; align-items: center; font-size: 13px; }
+.infos-jour .titre { font-weight: 800; font-size: 17px; margin: 3px 0; }
+.texte-voix { font-size: 15px; color: #cfd6ee; }
+.bloc.valider { border-color: var(--vert); }
+.bloc.ok-bloc { border-color: var(--vert); }
+.bloc.avance summary { cursor: pointer; color: var(--doux); font-weight: 600; }
+.bloc.avance[open] summary { margin-bottom: 12px; }

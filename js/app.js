@@ -93,46 +93,135 @@ const vueTech = async () => {
   vider(main, h('p', {class: 'chargement'}, 'Chargement…'));
   const D = cfg.depotTech;
   const date = dateTech;
-  const [script, titres, videos, runs] = await Promise.all([
+  const [script, titres, videos, runsRendu, runsMatin, runsPub] = await Promise.all([
     gh.lireJson(D, `data/${date}.json`),
     gh.lireJson(D, `brouillons/${date}.json`),
     gh.liste(D, '', 'videos').catch(() => null),
     gh.executions(D, 'rendu.yml', 20).catch(() => []),
+    gh.executions(D, 'brouillon.yml', 5).catch(() => []),
+    gh.executions(D, 'publier.yml', 10).catch(() => []),
   ]);
+  const video = videos?.find((f) => f.name === `${date}.mp4`);
+  const meta = video ? (await gh.lireJson(D, `${date}.json`, 'videos').catch(() => null))?.data ?? {} : {};
+  const carte = video ? await carteVideo(D, video) : null;
 
-  const zoneVideo = h('div');
-  const zoneTravail = h('div');
+  const zoneEtat = h('div');
+  const zoneJour = h('div');
+  const zoneAvance = h('div');
   vider(main,
     h('div', {class: 'barre-date'},
       h('label', {}, '📅 ', h('input', {type: 'date', value: date, max: aujourdhui(), onchange: (e) => { dateTech = e.target.value || aujourdhui(); afficher(); }})),
       h('span', {class: 'jour'}, dateFr(date)),
       h('button', {class: 'mini', title: 'Actualiser', onclick: afficher}, '↻')),
-    zoneVideo, zoneTravail,
+    zoneEtat, zoneJour, zoneAvance,
     h('section', {class: 'bloc'}, h('h3', {}, '🗂 Vidéos des 7 derniers jours'), listeVideos(videos)));
 
-  // 1. Vidéo du jour (en fabrication, prête, ou en échec)
-  const runDate = runs.find((r) => r.display_title?.includes(date));
-  const attente = local.lire(cleAttente(date));
-  const video = videos?.find((f) => f.name === `${date}.mp4`);
-  if ((runDate && runDate.status !== 'completed') || (attente && (!runDate || new Date(runDate.created_at).getTime() < attente - 90_000))) {
-    suivre({depot: D, workflow: 'rendu.yml', filtre: (r) => r.display_title?.includes(date), depuisT: attente ?? new Date(runDate.created_at).getTime(),
-      zone: zoneVideo, titre: '🎬 Fabrication de la vidéo', auFini: () => { local.effacer(cleAttente(date)); afficher(); }});
-  } else {
-    if (attente) local.effacer(cleAttente(date));
-    if (runDate?.conclusion && runDate.conclusion !== 'success' && (!video || new Date(runDate.created_at) > new Date(video.lastModified ?? 0))) {
-      zoneVideo.append(h('section', {class: 'bloc erreur'}, h('h3', {}, '✖ La dernière fabrication a échoué'),
-        h('p', {}, 'Ouvre le détail pour voir l\'étape en rouge, corrige le script puis relance.'),
-        h('a', {href: runDate.html_url, target: '_blank', rel: 'noopener'}, 'Voir le détail sur GitHub ↗')));
+  // Ce qui tourne en ce moment sur GitHub (préparation du matin, fabrication, publication)
+  const enCours = (r) => !!r && r.status !== 'completed';
+  const duJour = (r) => r.created_at.slice(0, 10) === date;
+  const avecDate = (r) => !!r.display_title?.includes(date);
+  const matin = runsMatin.find(duJour);
+  const rendu = runsRendu.find(avecDate);
+  const pub = runsPub.find(avecDate);
+  const TITRES = {'brouillon.yml': '☀️ Préparation de la vidéo du jour (sujets, texte, vidéo)', 'rendu.yml': '🎬 Fabrication de la vidéo', 'publier.yml': '📤 Publication'};
+  let attente = local.lire(cleAttente(date)); // {wf, t} après un clic
+  if (typeof attente === 'number') attente = {wf: 'rendu.yml', t: attente};
+  const fini = () => { local.effacer(cleAttente(date)); afficher(); };
+  const suivi = (wf, depuisT) => suivre({depot: D, workflow: wf, filtre: wf === 'brouillon.yml' ? duJour : avecDate, depuisT, zone: zoneEtat, titre: TITRES[wf], auFini: fini});
+  let occupe = false;
+  if (attente?.wf) {
+    const dernier = {'brouillon.yml': matin, 'rendu.yml': rendu, 'publier.yml': pub}[attente.wf];
+    if (!dernier || enCours(dernier) || new Date(dernier.created_at).getTime() < attente.t - 90_000) { suivi(attente.wf, attente.t); occupe = true; }
+    else { local.effacer(cleAttente(date)); attente = null; }
+  }
+  if (!occupe) {
+    const actif = [[matin, 'brouillon.yml'], [rendu, 'rendu.yml'], [pub, 'publier.yml']].find(([r]) => enCours(r));
+    if (actif) { suivi(actif[1], new Date(actif[0].created_at).getTime()); occupe = true; }
+  }
+  if (!occupe) {
+    const recents = [matin, rendu, pub].filter(Boolean).sort((x, y) => y.created_at.localeCompare(x.created_at));
+    const dernier = recents[0];
+    if (dernier && dernier.conclusion && !['success', 'cancelled', 'skipped'].includes(dernier.conclusion)) {
+      zoneEtat.append(h('section', {class: 'bloc erreur'}, h('h3', {}, '✖ Un problème est survenu sur GitHub'),
+        h('p', {}, 'Réessaie avec le bouton ci-dessous. Si ça recommence, préviens Claude.'),
+        h('a', {href: dernier.html_url, target: '_blank', rel: 'noopener', class: 'petit'}, 'Détail technique ↗')));
     }
-    if (video) zoneVideo.append(await carteVideo(D, video));
   }
 
-  // 2. Travail du jour : éditer le script, ou choisir les infos, ou récupérer les titres
-  const edition = local.lire(cleBrouillonLocal(date));
-  if (edition && (!script || edition.sha === script.sha)) rendreEditeur(zoneTravail, date, edition.modele, script?.sha ?? null, titres?.data, true);
-  else if (script) { local.effacer(cleBrouillonLocal(date)); rendreEditeur(zoneTravail, date, versModele(script.data), script.sha, titres?.data, false); }
-  else if (titres) rendreChoix(zoneTravail, date, titres.data);
-  else rendreSansTitres(zoneTravail, date);
+  const lancer = async (bouton, wf, inputs) => {
+    bouton.disabled = true;
+    try {
+      await gh.lancer(D, wf, inputs);
+      local.ecrire(cleAttente(date), {wf, t: Date.now()});
+      afficher();
+    } catch (e) { toast(e.message, 'erreur'); bouton.disabled = false; }
+  };
+
+  if (!script) {
+    // Pas encore de script : il se prépare tout seul le matin
+    vider(zoneJour, h('section', {class: 'bloc'},
+      h('h3', {}, '☀️ La vidéo du jour'),
+      h('p', {}, 'Elle se prépare toute seule chaque matin vers 5 h 15 : choix des 3 sujets, texte, voix et vidéo. Tu n’as plus qu’à regarder et valider.'),
+      date === aujourdhui() && !occupe ? h('button', {class: 'principal large', onclick: (e) => lancer(e.currentTarget, 'brouillon.yml', {})}, '▶ Préparer la vidéo maintenant') : null));
+  } else {
+    const s = script.data;
+    const infos = [];
+    for (const sc of s.scenes) {
+      if (!sc.info) continue;
+      infos[sc.info - 1] ??= {source: sc.source, afrique: sc.afrique, titre: null, textes: []};
+      if (sc.titre && !infos[sc.info - 1].titre) infos[sc.info - 1].titre = sc.titre;
+      if (sc.voix) infos[sc.info - 1].textes.push(sc.voix);
+    }
+    const valide = s.statut === 'valide';
+    const pret = !!video && !occupe;
+    const valider = async (bouton) => {
+      if (!confirm('Valider et publier la vidéo du jour ?')) return;
+      bouton.disabled = true;
+      try {
+        const frais = await gh.lireJson(D, `data/${date}.json`);
+        await gh.ecrireJson(D, `data/${date}.json`, {...frais.data, statut: 'valide'}, frais.sha, `Validation du ${date}`);
+        await gh.lancer(D, 'publier.yml', {date});
+        local.ecrire(cleAttente(date), {wf: 'publier.yml', t: Date.now()});
+        toast('Validé ✔ Publication en cours…', 'ok');
+        afficher();
+      } catch (e) { toast(e.message, 'erreur'); bouton.disabled = false; }
+    };
+    const liste = infos.filter(Boolean);
+    vider(zoneJour,
+      h('section', {class: 'bloc jour'},
+        h('h3', {}, `📰 Les ${liste.length} infos du jour`, valide ? h('span', {class: 'badge statut valide'}, 'VALIDÉ') : null),
+        h('ol', {class: 'infos-jour'}, liste.map((inf) => h('li', {},
+          h('div', {class: 'meta'}, h('b', {}, inf.source?.nom ?? ''), inf.afrique ? h('span', {class: 'badge afrique'}, 'AFRIQUE') : null,
+            inf.source?.url ? h('a', {href: inf.source.url, target: '_blank', rel: 'noopener', class: 'petit'}, 'article ↗') : null),
+          h('div', {class: 'titre'}, inf.titre ?? ''),
+          h('div', {class: 'texte-voix'}, inf.textes.join(' ')))))),
+      carte ?? (occupe ? null : h('section', {class: 'bloc'}, h('p', {}, '🎬 La vidéo n’est pas encore prête.'),
+        h('button', {onclick: (e) => lancer(e.currentTarget, 'rendu.yml', {date, publier: 'false'})}, '🎬 Fabriquer la vidéo'))),
+      valide
+        ? h('section', {class: 'bloc ok-bloc'},
+          h('h3', {}, '✔ Validé'),
+          meta.youtube ? h('p', {}, '▶ ', h('a', {href: meta.youtube, target: '_blank', rel: 'noopener'}, 'Voir sur YouTube ↗'))
+            : meta.publication === 'youtube-non-connecte' ? h('p', {}, 'La chaîne YouTube n’est pas encore connectée : télécharge la vidéo ci-dessus pour la publier.')
+              : h('p', {class: 'petit'}, 'Publication en cours…'))
+        : pret ? h('section', {class: 'bloc valider'},
+          h('button', {class: 'principal large', onclick: (e) => valider(e.currentTarget)}, '✅ Valider et publier'),
+          h('p', {class: 'petit centre'}, 'Rien n’est publié tant que tu ne valides pas.')) : null);
+  }
+
+  // Modifier à la main : caché, facultatif
+  const details = h('details', {class: 'bloc avance'}, h('summary', {}, '✏️ Modifier le texte ou changer un sujet (facultatif)'));
+  details.addEventListener('toggle', () => {
+    if (!details.open || details.dataset.charge) return;
+    details.dataset.charge = '1';
+    const zone = h('div');
+    details.append(zone);
+    const edition = local.lire(cleBrouillonLocal(date));
+    if (edition && (!script || edition.sha === script.sha)) rendreEditeur(zone, date, edition.modele, script?.sha ?? null, titres?.data, true);
+    else if (script) rendreEditeur(zone, date, versModele(script.data), script.sha, titres?.data, false);
+    else if (titres) rendreChoix(zone, date, titres.data);
+    else zone.append(h('p', {class: 'petit'}, 'Rien à modifier pour l’instant.'));
+  });
+  zoneAvance.append(details);
 };
 
 const rendreSansTitres = (zone, date) => {
@@ -271,7 +360,7 @@ const rendreEditeur = (zone, date, modele, shaInitial, titres, nonEnregistre) =>
   const fabriquer = async (statut, avecPublication) => {
     await enregistrer(statut);
     await gh.lancer(D, 'rendu.yml', {date, publier: avecPublication ? 'true' : 'false'});
-    local.ecrire(cleAttente(date), Date.now());
+    local.ecrire(cleAttente(date), {wf: "rendu.yml", t: Date.now()});
     toast('Fabrication lancée sur GitHub (5 à 10 min).', 'ok');
     afficher();
   };
@@ -433,7 +522,7 @@ const vueReglages = () => {
     h('section', {class: 'bloc'},
       h('h3', {}, '📲 Installer l\'app'),
       boutonInstaller ?? h('p', {class: 'petit'}, 'Android / Chrome : menu ⋮ → « Installer l\'application ». iPhone : bouton Partager → « Sur l\'écran d\'accueil ».')),
-    h('p', {class: 'petit centre'}, 'Studio · version 1.3'));
+    h('p', {class: 'petit centre'}, 'Studio · version 2.0'));
 };
 
 // ---------- Installation (PWA) ----------
