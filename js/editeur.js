@@ -158,7 +158,8 @@ export const editeur = (m, {surChangement}) => {
 
   const construire = () => [
     h('section', {class: 'bloc accroche'},
-      h('h3', {}, '⚡ Accroche (3 premières secondes)'),
+      h('h3', {}, '⚡ Intro de la vidéo (3 premières secondes)'),
+      h('p', {class: 'petit'}, 'Ce qui est écrit en grand au début de la vidéo, et ce que dit la voix.'),
       champ(m.accroche, ['surtitre', 'Petit texte au-dessus'], changer),
       champ(m.accroche, ['lignes', 'Titre choc : une ligne par rangée (4 max, 2-3 mots chacune)', 'lignes'], changer),
       champ(m.accroche, ['surligne', 'Numéro de la ligne surlignée (1 = première)', 'nombre'], changer),
@@ -187,8 +188,9 @@ export const editeur = (m, {surChangement}) => {
       champVoix(m.fin, changer)),
 
     h('section', {class: 'bloc'},
-      h('h3', {}, '📺 YouTube'),
-      champ(m, ['titreYoutube', 'Titre de la vidéo (100 caractères max)'], changer)),
+      h('h3', {}, '📺 Titre sur YouTube'),
+      h('p', {class: 'petit avert'}, 'Ce titre apparaît seulement sur YouTube, sous la vidéo. Il ne change pas ce qui est écrit ou dit dans la vidéo : pour ça, modifie l’accroche et les infos plus haut.'),
+      champ(m, ['titreYoutube', 'Titre de la vidéo sur YouTube (100 caractères max)'], changer)),
   ];
 
   // L'accroche affiche la ligne surlignée à partir de 1 ; le script la compte à partir de 0

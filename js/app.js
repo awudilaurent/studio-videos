@@ -204,7 +204,11 @@ const vueTech = async () => {
           h('h3', {}, '✔ Validé'),
           meta.youtube ? h('p', {}, '▶ ', h('a', {href: meta.youtube, target: '_blank', rel: 'noopener'}, 'Voir sur YouTube ↗'))
             : meta.publication === 'youtube-non-connecte' ? h('p', {}, 'La chaîne YouTube n’est pas encore connectée : télécharge la vidéo ci-dessus pour la publier.')
-              : h('p', {class: 'petit'}, 'Publication en cours…'))
+              : occupe ? h('p', {class: 'petit'}, 'Publication en cours…')
+                // validée mais jamais publiée (case « Publier » non cochée) : on propose de publier
+                : h('div', {},
+                  h('p', {}, 'La vidéo est validée, mais pas encore publiée sur YouTube.'),
+                  h('button', {class: 'principal large', onclick: (e) => lancer(e.currentTarget, 'publier.yml', {date})}, '📤 Publier sur YouTube maintenant')))
         : pret ? h('section', {class: 'bloc valider'},
           h('button', {class: 'principal large', onclick: (e) => valider(e.currentTarget)}, '✅ Valider et publier'),
           h('p', {class: 'petit centre'}, 'Rien n’est publié tant que tu ne valides pas.')) : null);
@@ -324,7 +328,7 @@ const rendreEditeur = (zone, date, modele, shaInitial, titres, nonEnregistre) =>
   const D = cfg.depotTech;
   const etat = h('div', {class: 'etat-script'});
   const listeControles = h('div', {class: 'controles'});
-  const publier = h('input', {type: 'checkbox'});
+  const publier = h('input', {type: 'checkbox', checked: true}); // cochée par défaut : valider = publier
 
   const majInfos = (m) => {
     const d = dureeEstimee(m);
@@ -574,7 +578,7 @@ const vueReglages = () => {
     h('section', {class: 'bloc'},
       h('h3', {}, '📲 Installer l\'app'),
       boutonInstaller ?? h('p', {class: 'petit'}, 'Android / Chrome : menu ⋮ → « Installer l\'application ». iPhone : bouton Partager → « Sur l\'écran d\'accueil ».')),
-    h('p', {class: 'petit centre'}, 'Studio · version 2.3'));
+    h('p', {class: 'petit centre'}, 'Studio · version 2.4'));
 };
 
 // ---------- Installation (PWA) ----------
