@@ -385,6 +385,7 @@ const rendreEditeur = (zone, date, modele, shaInitial, titres, nonEnregistre) =>
       const {bloquants} = controles(modele);
       if (bloquants.length) { toast(`À corriger d'abord : ${bloquants[0]}`, 'erreur'); return; }
       if (!confirm('As-tu vérifié chaque fait, chiffre et citation dans les sources ?\n\nLa vidéo sera fabriquée sans bandeau' + (publier.checked ? ' puis publiée sur YouTube.' : '.'))) return;
+      if (!publier.checked && confirm('La case « Publier sur YouTube » n’est pas cochée.\n\nVeux-tu aussi publier la vidéo sur YouTube dès qu’elle est prête ?')) publier.checked = true;
       await fabriquer('valide', publier.checked);
     })}, '✅ Valider et fabriquer la vidéo'),
     titres ? h('button', {class: 'discret', onclick: () => {
