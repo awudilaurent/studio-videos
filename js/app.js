@@ -163,7 +163,7 @@ const vueTech = async () => {
     // Pas encore de script : il se prépare tout seul le matin
     vider(zoneJour, h('section', {class: 'bloc'},
       h('h3', {}, '☀️ La vidéo du jour'),
-      h('p', {}, 'Elle se prépare toute seule chaque matin vers 5 h 15 : choix des 3 sujets, texte, voix et vidéo. Tu n’as plus qu’à regarder et valider.'),
+      h('p', {}, 'Elle se prépare toute seule chaque matin vers 5 h 10 (choix des 3 sujets, texte, voix et vidéo). GitHub est parfois en retard : si elle n’est pas là, lance-la maintenant.'),
       date === aujourdhui() && !occupe ? h('button', {class: 'principal large', onclick: (e) => lancer(e.currentTarget, 'brouillon.yml', {})}, '▶ Préparer la vidéo maintenant') : null));
   } else {
     const s = script.data;
@@ -470,14 +470,31 @@ const vueVerset = async () => {
     if (!confirm('Refaire la vidéo du jour ?\n\nElle sera fabriquée à nouveau (et publiée sur YouTube si la chaîne est reliée).')) return;
     b.disabled = true;
     try {
-      await gh.lancer(V, cfg.workflowVerset, {bonus: 'false'});
+      await gh.lancer(V, cfg.workflowVerset, {bonus: 'false', forcer: 'true'});
       suivre({depot: V, workflow: cfg.workflowVerset, filtre: (r) => !estBonus(r), depuisT: Date.now(), zone: zoneSuivi, titre: '🙏 Verset du jour', auFini: afficher});
     } catch (e) { toast(e.message, 'erreur'); b.disabled = false; }
   };
   const echecDuJour = dernier?.status === 'completed' && dernier.conclusion !== 'success';
+  // Vidéo du jour pas encore là (GitHub en retard) : bouton pour la lancer tout de suite
+  const jour = aujourdhui();
+  const videoDuJour = mp4.some((f) => f.name === `${jour}.mp4`);
+  const quotidienEnCours = quotidiens.some((r) => r.status !== 'completed');
+  const lancerDuJour = async (b) => {
+    b.disabled = true;
+    try {
+      await gh.lancer(V, cfg.workflowVerset, {bonus: 'false'});
+      suivre({depot: V, workflow: cfg.workflowVerset, filtre: (r) => !estBonus(r), depuisT: Date.now(), zone: zoneSuivi,
+        titre: '🙏 La vidéo du jour se prépare (2 à 4 min)', auFini: afficher});
+      toast('C’est parti : fabrication puis publication sur YouTube.', 'ok');
+    } catch (e) { toast(e.message, 'erreur'); b.disabled = false; }
+  };
 
   vider(main,
     zoneSuivi,
+    !videoDuJour && !quotidienEnCours ? h('section', {class: 'bloc invitation'},
+      h('h3', {}, '⏰ La vidéo d’aujourd’hui n’est pas encore là'),
+      h('p', {class: 'petit'}, 'GitHub est parfois en retard le matin. Lance-la maintenant : elle sera fabriquée puis publiée sur YouTube.'),
+      h('button', {class: 'principal large', onclick: (e) => lancerDuJour(e.currentTarget)}, '▶ Lancer la vidéo du jour')) : null,
     zoneVideo,
     h('section', {class: 'bloc'},
       h('h3', {}, '🙏 Verset du jour'),
@@ -557,7 +574,7 @@ const vueReglages = () => {
     h('section', {class: 'bloc'},
       h('h3', {}, '📲 Installer l\'app'),
       boutonInstaller ?? h('p', {class: 'petit'}, 'Android / Chrome : menu ⋮ → « Installer l\'application ». iPhone : bouton Partager → « Sur l\'écran d\'accueil ».')),
-    h('p', {class: 'petit centre'}, 'Studio · version 2.2'));
+    h('p', {class: 'petit centre'}, 'Studio · version 2.3'));
 };
 
 // ---------- Installation (PWA) ----------
