@@ -7,6 +7,7 @@ export const h = (tag, attrs = {}, ...enfants) => {
     if (k === 'class') el.className = v;
     else if (k === 'style' && typeof v === 'object') Object.assign(el.style, v);
     else if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2).toLowerCase(), v);
+    else if (k === 'value') el.value = v; // textarea et champs : le contenu doit être posé par la propriété, pas l'attribut
     else if (k === 'href') el.setAttribute('href', /^(https?:|blob:|#)/.test(String(v)) ? v : '#');
     else if (k in el && typeof v !== 'string') el[k] = v;
     else el.setAttribute(k, v === true ? '' : v);
