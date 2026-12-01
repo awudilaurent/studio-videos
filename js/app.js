@@ -305,6 +305,18 @@ const rendreSansTitres = (zone, date) => {
   vider(zone, h('section', {class: 'bloc'}, h('h3', {}, 'Pas encore de titres pour ce jour'),
     h('p', {}, 'Chaque matin à 5 h 30, GitHub récupère automatiquement les titres tech et IA des flux RSS. Tu peux aussi le faire maintenant.'),
     date === aujourdhui() ? b : h('p', {class: 'petit'}, 'La récupération ne fonctionne que pour aujourd\'hui.')));
+  // Secours : GitHub n'a rien lancé ce matin → l'app le fait toute seule à l'ouverture (une fois toutes les 30 min au plus)
+  if (date === aujourdhui() && new Date().getUTCHours() >= 5) {
+    const cle = `studio.auto.tech.${date}`;
+    if (Date.now() - (local.lire(cle) ?? 0) > 30 * 60 * 1000) {
+      gh.executions(cfg.depotTech, 'brouillon.yml', 5).then((runs) => {
+        if (runs.some((r) => r.status !== 'completed')) return; // déjà en cours
+        local.ecrire(cle, Date.now());
+        toast('GitHub était en retard : je lance la vidéo du jour.', 'ok');
+        lancer(b);
+      }).catch(() => {});
+    }
+  }
 };
 
 // ---------- Choix des infos ----------
@@ -556,12 +568,19 @@ const vueVerset = async () => {
     } catch (e) { toast(e.message, 'erreur'); b.disabled = false; }
   };
 
+  // Secours : après 6 h, si GitHub n'a toujours rien fait, l'app lance la vidéo du jour toute seule (sans risque de doublon :
+  // GitHub vérifie qu'elle n'est pas déjà publiée)
+  const boutonDuJour = h('button', {class: 'principal large', onclick: (e) => lancerDuJour(e.currentTarget)}, '▶ Lancer la vidéo du jour');
+  const cleAuto = `studio.auto.verset.${jour}`;
+  const lancerSeule = !videoDuJour && !quotidienEnCours && new Date().getUTCHours() >= 6
+    && Date.now() - (local.lire(cleAuto) ?? 0) > 30 * 60 * 1000;
+
   vider(main,
     zoneSuivi,
     !videoDuJour && !quotidienEnCours ? h('section', {class: 'bloc invitation'},
       h('h3', {}, '⏰ La vidéo d’aujourd’hui n’est pas encore là'),
       h('p', {class: 'petit'}, 'GitHub est parfois en retard le matin. Lance-la maintenant : elle sera fabriquée puis publiée sur YouTube.'),
-      h('button', {class: 'principal large', onclick: (e) => lancerDuJour(e.currentTarget)}, '▶ Lancer la vidéo du jour')) : null,
+      boutonDuJour) : null,
     zoneVideo,
     h('section', {class: 'bloc'},
       h('h3', {}, '🙏 Verset du jour'),
@@ -583,6 +602,7 @@ const vueVerset = async () => {
         h('a', {href: r.html_url, target: '_blank', rel: 'noopener'}, dateFr(r.created_at, true)),
         h('span', {class: 'petit'}, estBonus(r) ? 'bonus' : r.event === 'schedule' ? 'auto' : 'manuel'))))),
     mp4.length ? h('section', {class: 'bloc'}, h('h3', {}, '🗂 Vidéos des 7 derniers jours'), listeVideos(videos, montrer)) : null);
+  if (lancerSeule) { local.ecrire(cleAuto, Date.now()); toast('GitHub était en retard : je lance la vidéo du jour.', 'ok'); lancerDuJour(boutonDuJour); }
   if (mp4.length) await montrer(mp4[0].name.replace('.mp4', ''));
   if (bonus) zoneBonus.append(await carteVideo(V, bonus, 'autre-verset', '✨ Ton autre verset'));
 
@@ -641,7 +661,7 @@ const vueReglages = () => {
     h('section', {class: 'bloc'},
       h('h3', {}, '📲 Installer l\'app'),
       boutonInstaller ?? h('p', {class: 'petit'}, 'Android / Chrome : menu ⋮ → « Installer l\'application ». iPhone : bouton Partager → « Sur l\'écran d\'accueil ».')),
-    h('p', {class: 'petit centre'}, 'Studio · version 2.6'));
+    h('p', {class: 'petit centre'}, 'Studio · version 2.7'));
 };
 
 // ---------- Installation (PWA) ----------
