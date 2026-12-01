@@ -190,13 +190,7 @@ const vueTech = async () => {
     };
     const liste = infos.filter(Boolean);
     vider(zoneJour,
-      h('section', {class: 'bloc jour'},
-        h('h3', {}, `📰 Les ${liste.length} infos du jour`, valide ? h('span', {class: 'badge statut valide'}, 'VALIDÉ') : null),
-        h('ol', {class: 'infos-jour'}, liste.map((inf) => h('li', {},
-          h('div', {class: 'meta'}, h('b', {}, inf.source?.nom ?? ''), inf.afrique ? h('span', {class: 'badge afrique'}, 'AFRIQUE') : null,
-            inf.source?.url ? h('a', {href: inf.source.url, target: '_blank', rel: 'noopener', class: 'petit'}, 'article ↗') : null),
-          h('div', {class: 'titre'}, inf.titre ?? ''),
-          h('div', {class: 'texte-voix'}, inf.textes.join(' ')))))),
+      scriptModifiable(s, script.sha, {date, valide, publie: !!meta.youtube, occupe, nb: liste.length}),
       carte ?? (occupe ? null : h('section', {class: 'bloc'}, h('p', {}, '🎬 La vidéo n’est pas encore prête.'),
         h('button', {onclick: (e) => lancer(e.currentTarget, 'rendu.yml', {date, publier: 'false'})}, '🎬 Fabriquer la vidéo'))),
       valide
@@ -228,6 +222,61 @@ const vueTech = async () => {
     else zone.append(h('p', {class: 'petit'}, 'Rien à modifier pour l’instant.'));
   });
   zoneAvance.append(details);
+};
+
+// ---------- Le script du jour, lisible ET modifiable directement ----------
+// Chaque texte (intro, titres, ce que dit la voix, fin) est un champ : on corrige, puis « Enregistrer et refaire la vidéo ».
+const scriptModifiable = (s, sha, {date, valide, publie, occupe, nb}) => {
+  const copie = structuredClone(s);
+  let modifie = false;
+  const marquer = () => { modifie = true; bouton.disabled = false; etat.textContent = '● modifications non enregistrées'; };
+  const zoneTexte = (valeur, surChangement, lignes = 2, classe = '') => {
+    const el = h('textarea', {rows: lignes, value: valeur ?? '', class: classe, disabled: publie});
+    el.addEventListener('input', () => { surChangement(el.value); marquer(); });
+    return el;
+  };
+  const accroche = copie.scenes.find((x) => x.gabarit === 'titreChoc');
+  const fin = copie.scenes.find((x) => x.gabarit === 'fin');
+  const parInfo = [];
+  for (const sc of copie.scenes) if (sc.info) (parInfo[sc.info - 1] ??= []).push(sc);
+  const etat = h('span', {class: 'petit'}, publie ? 'Déjà publiée : le texte n’est plus modifiable.' : '');
+  const bouton = h('button', {class: 'principal large', disabled: true, onclick: async () => {
+    bouton.disabled = true;
+    try {
+      const frais = await gh.lireJson(cfg.depotTech, `data/${date}.json`);
+      if (frais.sha !== sha) { toast('Le script a changé entre-temps : actualise la page.', 'erreur'); return; }
+      await gh.ecrireJson(cfg.depotTech, `data/${date}.json`, copie, sha, `Script du ${date} corrigé dans l’app`);
+      await gh.lancer(cfg.depotTech, 'rendu.yml', {date, publier: 'false'});
+      local.ecrire(cleAttente(date), {wf: 'rendu.yml', t: Date.now()});
+      toast('Enregistré ✔ La vidéo se refait (4 à 5 min).', 'ok');
+      afficher();
+    } catch (e) { toast(e.message, 'erreur'); bouton.disabled = false; }
+  }}, '💾 Enregistrer et refaire la vidéo');
+  return h('section', {class: 'bloc jour script-modifiable'},
+    h('h3', {}, `📝 Le script du jour (${nb} infos)`, valide ? h('span', {class: 'badge statut valide'}, 'VALIDÉ') : null),
+    h('p', {class: 'petit'}, 'Tout ce qui est écrit et dit dans la vidéo. Corrige directement ici, puis enregistre : la vidéo est refaite avec ton texte.'),
+    accroche ? h('div', {class: 'partie'},
+      h('div', {class: 'etiquette'}, '⚡ Intro'),
+      h('label', {class: 'champ'}, h('span', {}, 'Texte écrit en grand (une ligne par rangée)'),
+        zoneTexte((accroche.lignes ?? []).join('\n'), (v) => { accroche.lignes = v.split('\n').map((x) => x.trim()).filter(Boolean); }, 4)),
+      h('label', {class: 'champ'}, h('span', {}, '🎙 Ce que dit la voix'), zoneTexte(accroche.voix, (v) => { accroche.voix = v; }, 2, 'voix'))) : null,
+    parInfo.filter(Boolean).map((scenes, k) => {
+      const t = scenes.find((x) => x.titre) ?? scenes[0];
+      return h('div', {class: `partie info-${k + 1}`},
+        h('div', {class: 'etiquette'}, `Info ${k + 1}`, t.afrique ? h('span', {class: 'badge afrique'}, 'AFRIQUE') : null,
+          t.source?.nom ? h('span', {class: 'petit'}, ` · ${t.source.nom}`) : null,
+          t.source?.url ? h('a', {href: t.source.url, target: '_blank', rel: 'noopener', class: 'petit'}, ' · article ↗') : null),
+        t.titre != null ? h('label', {class: 'champ'}, h('span', {}, 'Titre affiché'), zoneTexte(t.titre, (v) => { t.titre = v; }, 2)) : null,
+        scenes.map((sc, j) => sc.voix != null ? h('label', {class: 'champ'}, h('span', {}, scenes.length > 1 ? `🎙 Voix (partie ${j + 1})` : '🎙 Ce que dit la voix'),
+          zoneTexte(sc.voix, (v) => { sc.voix = v; }, 3, 'voix')) : null));
+    }),
+    fin ? h('div', {class: 'partie'},
+      h('div', {class: 'etiquette'}, '🏁 Fin'),
+      h('label', {class: 'champ'}, h('span', {}, '🎙 Ce que dit la voix'), zoneTexte(fin.voix, (v) => { fin.voix = v; }, 2, 'voix'))) : null,
+    h('div', {class: 'partie'},
+      h('div', {class: 'etiquette'}, '📺 Titre sur YouTube (n’apparaît pas dans la vidéo)'),
+      zoneTexte(copie.titreYoutube, (v) => { copie.titreYoutube = v; }, 2)),
+    publie || occupe ? h('p', {class: 'petit'}, etat) : h('div', {class: 'actions-script'}, etat, bouton));
 };
 
 const rendreSansTitres = (zone, date) => {
@@ -579,7 +628,7 @@ const vueReglages = () => {
     h('section', {class: 'bloc'},
       h('h3', {}, '📲 Installer l\'app'),
       boutonInstaller ?? h('p', {class: 'petit'}, 'Android / Chrome : menu ⋮ → « Installer l\'application ». iPhone : bouton Partager → « Sur l\'écran d\'accueil ».')),
-    h('p', {class: 'petit centre'}, 'Studio · version 2.4'));
+    h('p', {class: 'petit centre'}, 'Studio · version 2.5'));
 };
 
 // ---------- Installation (PWA) ----------
