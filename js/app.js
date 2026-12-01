@@ -540,13 +540,13 @@ const carteVideo = async (depot, fichier, prefixe = 'tech-en-60', titre = null) 
       h('button', {class: 'mini', onclick: () => copier(meta.description)}, '📋 Copier la description')) : null);
 };
 
-const listeVideos = (videos, surChoix = (d) => { dateTech = d.slice(0, 10); editionTech = editionDeCle(d).id; afficher(); }) => {
+const listeVideos = (videos, surChoix = (d) => { dateTech = d.slice(0, 10); editionTech = editionDeCle(d).id; afficher(); }, libelle = libelleCle) => {
   const ordre = (n) => `${n.slice(0, 10)}${{matin: 0, midi: 1, soir: 2}[editionDeCle(n.replace('.mp4', '')).id]}`;
   const mp4 = (videos ?? []).filter((f) => /^\d{4}-\d{2}-\d{2}(-midi|-soir)?\.mp4$/.test(f.name)).sort((a, b) => ordre(b.name).localeCompare(ordre(a.name)));
   if (!mp4.length) return h('p', {class: 'petit'}, 'Aucune vidéo pour l\'instant.');
   return h('ul', {class: 'liste-videos'}, mp4.map((f) => {
     const d = f.name.replace('.mp4', '');
-    return h('li', {}, h('a', {href: '#', onclick: (e) => { e.preventDefault(); surChoix(d); window.scrollTo({top: 0}); }}, libelleCle(d)), h('span', {class: 'petit'}, taille(f.size)));
+    return h('li', {}, h('a', {href: '#', onclick: (e) => { e.preventDefault(); surChoix(d); window.scrollTo({top: 0}); }}, libelle(d)), h('span', {class: 'petit'}, taille(f.size)));
   }));
 };
 
@@ -564,10 +564,11 @@ const vueVerset = async () => {
   const quotidiens = runs.filter((r) => !estBonus(r));
   const bonusRuns = runs.filter(estBonus);
   const dernier = quotidiens[0];
-  const mp4 = (videos ?? []).filter((f) => /^\d{4}-\d{2}-\d{2}\.mp4$/.test(f.name)).sort((a, b) => b.name.localeCompare(a.name));
+  const tous = (videos ?? []).filter((f) => /^\d{4}-\d{2}-\d{2}(-midi|-soir)?\.mp4$/.test(f.name));
+  const mp4 = tous.filter((f) => /^\d{4}-\d{2}-\d{2}\.mp4$/.test(f.name)).sort((a, b) => b.name.localeCompare(a.name));
   const bonus = (videos ?? []).filter((f) => /^\d{4}-\d{2}-\d{2}-bonus\.mp4$/.test(f.name)).sort((a, b) => b.name.localeCompare(a.name))[0];
   const montrer = async (d) => {
-    const f = mp4.find((x) => x.name === `${d}.mp4`);
+    const f = tous.find((x) => x.name === `${d}.mp4`);
     vider(zoneVideo, f ? await carteVideo(V, f, 'verset-du-jour') : null);
   };
   const artefacts = !mp4.length && dernier ? await gh.artefacts(V, dernier.id).catch(() => []) : [];
@@ -615,6 +616,38 @@ const vueVerset = async () => {
   const lancerSeule = !videoDuJour && !quotidienEnCours && new Date().getUTCHours() >= 6
     && Date.now() - (local.lire(cleAuto) ?? 0) > 30 * 60 * 1000;
 
+  // Éditions de midi (exhortation, déclaration, promesse) et du soir (bénédiction, prière, méditation), en alternance
+  const EDITIONS_V = [
+    {id: 'midi', titre: '☀️ Message de midi', detail: 'Exhortation, déclaration ou promesse, en alternance', prepa: 11, enLigne: 12},
+    {id: 'soir', titre: '🌙 Message du soir', detail: 'Bénédiction, prière ou méditation, en alternance', prepa: 19, enLigne: 20},
+  ];
+  const h0 = new Date().getUTCHours();
+  const zonesEditions = EDITIONS_V.map(() => h('div'));
+  const lancerEdition = async (b, ed) => {
+    b.disabled = true;
+    try {
+      await gh.lancer(V, cfg.workflowVerset, {bonus: 'false', edition: ed.id});
+      suivre({depot: V, workflow: cfg.workflowVerset, filtre: (r) => !estBonus(r), depuisT: Date.now(), zone: zoneSuivi,
+        titre: `${ed.titre} se prépare (2 à 4 min)`, auFini: afficher});
+      toast(`C’est parti : il sera en ligne à ${ed.enLigne} h (ou tout de suite si l’heure est passée).`, 'ok');
+    } catch (e) { toast(e.message, 'erreur'); b.disabled = false; }
+  };
+  const boutonsEditions = EDITIONS_V.map((ed) => h('button', {onclick: (e) => lancerEdition(e.currentTarget, ed)}, '▶ Préparer maintenant'));
+  const sectionEditions = h('section', {class: 'bloc'},
+    h('h3', {}, '🕊 Midi et soir'),
+    EDITIONS_V.map((ed, k) => {
+      const f = tous.find((x) => x.name === `${jour}-${ed.id}.mp4`);
+      return h('div', {class: 'partie'},
+        h('div', {class: 'etiquette'}, ed.titre),
+        h('p', {class: 'petit'}, `${ed.detail}. En ligne à ${ed.enLigne} h.`),
+        f ? zonesEditions[k] : h('div', {}, h('p', {class: 'petit'}, `Pas encore prêt : il se prépare tout seul vers ${ed.prepa} h.`), quotidienEnCours ? null : boutonsEditions[k]));
+    }));
+  // Secours : l'heure de mise en ligne est passée et rien n'est prêt → l'app lance la fabrication (une fois toutes les 30 min au plus)
+  const editionEnRetard = !lancerSeule && !quotidienEnCours
+    ? EDITIONS_V.findIndex((ed) => h0 >= ed.enLigne && h0 < ed.enLigne + 4 && !tous.some((x) => x.name === `${jour}-${ed.id}.mp4`)
+      && Date.now() - (local.lire(`studio.auto.verset.${jour}-${ed.id}`) ?? 0) > 30 * 60 * 1000)
+    : -1;
+
   vider(main,
     zoneSuivi,
     !videoDuJour && !quotidienEnCours ? h('section', {class: 'bloc invitation'},
@@ -624,12 +657,13 @@ const vueVerset = async () => {
     zoneVideo,
     h('section', {class: 'bloc'},
       h('h3', {}, '🙏 Verset du jour'),
-      h('p', {class: 'petit'}, 'Fabriqué automatiquement chaque jour à 6 h (heure de Lomé).'),
+      h('p', {class: 'petit'}, 'Fabriqué automatiquement, en ligne chaque jour à 6 h (heure de Lomé).'),
       dernier ? carteExecution(dernier, null) : h('p', {}, 'Aucune exécution pour l\'instant.'),
       artefacts.filter((a) => !a.expired).length
         ? h('p', {}, h('a', {href: dernier.html_url, target: '_blank', rel: 'noopener', class: 'bouton principal'}, '⬇ Télécharger la vidéo (sur GitHub)'))
         : null,
       echecDuJour ? h('button', {onclick: (e) => refaire(e.currentTarget)}, '🔁 Refaire la vidéo du jour') : null),
+    sectionEditions,
     h('section', {class: 'bloc bonus'},
       h('h3', {}, '✨ Un autre verset'),
       h('p', {class: 'petit'}, 'Une vidéo bonus avec un autre verset, un autre thème, un autre décor et une autre voix. Elle ne remplace pas la vidéo du jour et n\'est jamais publiée sur YouTube : à toi de la partager si tu veux.'),
@@ -641,7 +675,17 @@ const vueVerset = async () => {
         h('span', {}, r.status !== 'completed' ? '⏳' : r.conclusion === 'success' ? '✔' : '✖'),
         h('a', {href: r.html_url, target: '_blank', rel: 'noopener'}, dateFr(r.created_at, true)),
         h('span', {class: 'petit'}, estBonus(r) ? 'bonus' : r.event === 'schedule' ? 'auto' : 'manuel'))))),
-    mp4.length ? h('section', {class: 'bloc'}, h('h3', {}, '🗂 Vidéos des 7 derniers jours'), listeVideos(videos, montrer)) : null);
+    tous.length ? h('section', {class: 'bloc'}, h('h3', {}, '🗂 Vidéos des 7 derniers jours'), listeVideos(videos, montrer, (d) => `${dateFr(d.slice(0, 10))}${d.endsWith('-midi') ? ' · midi' : d.endsWith('-soir') ? ' · soir' : ''}`)) : null);
+  if (editionEnRetard >= 0) {
+    const ed = EDITIONS_V[editionEnRetard];
+    local.ecrire(`studio.auto.verset.${jour}-${ed.id}`, Date.now());
+    toast(`GitHub était en retard : je lance le ${ed.titre.slice(2).toLowerCase()}.`, 'ok');
+    lancerEdition(boutonsEditions[editionEnRetard], ed);
+  }
+  for (const [k, ed] of EDITIONS_V.entries()) {
+    const f = tous.find((x) => x.name === `${jour}-${ed.id}.mp4`);
+    if (f) zonesEditions[k].append(await carteVideo(V, f, `verset-${ed.id}`, ed.titre));
+  }
   if (lancerSeule) { local.ecrire(cleAuto, Date.now()); toast('GitHub était en retard : je lance la vidéo du jour.', 'ok'); lancerDuJour(boutonDuJour); }
   if (mp4.length) await montrer(mp4[0].name.replace('.mp4', ''));
   if (bonus) zoneBonus.append(await carteVideo(V, bonus, 'autre-verset', '✨ Ton autre verset'));
@@ -701,7 +745,7 @@ const vueReglages = () => {
     h('section', {class: 'bloc'},
       h('h3', {}, '📲 Installer l\'app'),
       boutonInstaller ?? h('p', {class: 'petit'}, 'Android / Chrome : menu ⋮ → « Installer l\'application ». iPhone : bouton Partager → « Sur l\'écran d\'accueil ».')),
-    h('p', {class: 'petit centre'}, 'Studio · version 3.0'));
+    h('p', {class: 'petit centre'}, 'Studio · version 3.1'));
 };
 
 // ---------- Installation (PWA) ----------
