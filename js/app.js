@@ -15,6 +15,7 @@ const main = document.getElementById('contenu');
 const aujourdhui = () => new Date().toISOString().slice(0, 10); // Lomé = UTC
 let onglet = location.hash.slice(1) || 'tech';
 let dateTech = aujourdhui();
+let editionTech = null; // édition affichée (choisie par l'onglet), sinon automatique
 let minuteries = [];
 const arreterSuivis = () => { minuteries.forEach(clearInterval); minuteries = []; };
 
@@ -89,31 +90,52 @@ const suivre = ({depot, workflow, filtre, depuisT, zone, titre, auFini}) => {
 const cleAttente = (date) => `studio.attente.${date}`;
 const cleBrouillonLocal = (date) => `studio.edition.${date}`;
 const cleChoix = (date) => `studio.choix.${date}`;
+// 3 éditions par jour : matin (3 infos), midi (« Le Zoom »), soir (« Le Flash »)
+const EDITIONS = [
+  {id: 'matin', onglet: '☀️ Matin', nom: 'Tech en 60', heure: 5, prepa: 'vers 5 h', format: '3 infos, dont 1 Afrique'},
+  {id: 'midi', onglet: '🕛 Midi', nom: 'Le Zoom de midi', heure: 12, prepa: 'vers 11 h 30', format: '1 info expliquée en profondeur'},
+  {id: 'soir', onglet: '🌆 Soir', nom: 'Le Flash du soir', heure: 17, prepa: 'vers 16 h 30', format: '5 infos express'},
+];
+const cleDe = (date, ed) => (ed === 'matin' ? date : `${date}-${ed}`);
+const editionDeCle = (cle) => EDITIONS.find((e) => cle.endsWith(`-${e.id}`)) ?? EDITIONS[0];
+const libelleCle = (cle) => { const e = editionDeCle(cle); return `${dateFr(cle.slice(0, 10))}${e.id === 'matin' ? '' : ` · ${e.nom}`}`; };
 
 const vueTech = async () => {
   vider(main, h('p', {class: 'chargement'}, 'Chargement…'));
   const D = cfg.depotTech;
   const date = dateTech;
-  const [script, titres, videos, runsRendu, runsMatin, runsPub] = await Promise.all([
-    gh.lireJson(D, `data/${date}.json`),
-    gh.lireJson(D, `brouillons/${date}.json`),
+  const scripts = await Promise.all(EDITIONS.map((e) => gh.lireJson(D, `data/${cleDe(date, e.id)}.json`).catch(() => null)));
+  // Édition affichée : celle que tu as choisie, sinon la première qui attend ta validation, sinon celle de l'heure
+  const h0 = new Date().getUTCHours();
+  const parHeure = date !== aujourdhui() ? 'matin' : h0 < 11 ? 'matin' : h0 < 16 ? 'midi' : 'soir';
+  const edId = editionTech ?? EDITIONS[scripts.findIndex((x) => x?.data?.statut === 'a_valider')]?.id ?? parHeure;
+  const ed = EDITIONS.find((e) => e.id === edId);
+  const cle = cleDe(date, ed.id);
+  const script = scripts[EDITIONS.indexOf(ed)];
+  const [titres, videos, runsRendu, runsMatin, runsPub] = await Promise.all([
+    gh.lireJson(D, `brouillons/${cle}.json`),
     gh.liste(D, '', 'videos').catch(() => null),
     gh.executions(D, 'rendu.yml', 20).catch(() => []),
     gh.executions(D, 'brouillon.yml', 5).catch(() => []),
     gh.executions(D, 'publier.yml', 10).catch(() => []),
   ]);
-  const video = videos?.find((f) => f.name === `${date}.mp4`);
-  const meta = video ? (await gh.lireJson(D, `${date}.json`, 'videos').catch(() => null))?.data ?? {} : {};
+  const video = videos?.find((f) => f.name === `${cle}.mp4`);
+  const meta = video ? (await gh.lireJson(D, `${cle}.json`, 'videos').catch(() => null))?.data ?? {} : {};
   const carte = video ? await carteVideo(D, video) : null;
+  const pastille = (sc) => (!sc ? '' : sc.data.statut === 'valide' ? ' ✅' : sc.data.statut === 'sans_edition' ? ' ⏸' : sc.data.statut === 'a_valider' ? ' 🟠' : '');
+  const ongletsEditions = h('div', {class: 'onglets-editions'}, EDITIONS.map((e, i) =>
+    h('button', {class: e.id === ed.id ? 'actif' : '', onclick: () => { editionTech = e.id; afficher(); }}, `${e.onglet}${pastille(scripts[i])}`)));
 
   const zoneEtat = h('div');
   const zoneJour = h('div');
   const zoneAvance = h('div');
   vider(main,
     h('div', {class: 'barre-date'},
-      h('label', {}, '📅 ', h('input', {type: 'date', value: date, max: aujourdhui(), onchange: (e) => { dateTech = e.target.value || aujourdhui(); afficher(); }})),
+      h('label', {}, '📅 ', h('input', {type: 'date', value: date, max: aujourdhui(), onchange: (e) => { dateTech = e.target.value || aujourdhui(); editionTech = null; afficher(); }})),
       h('span', {class: 'jour'}, dateFr(date)),
       h('button', {class: 'mini', title: 'Actualiser', onclick: afficher}, '↻')),
+    ongletsEditions,
+    h('p', {class: 'petit centre format-edition'}, `${ed.nom} · ${ed.format}`),
     bandeauNotifications(gh, cfg),
     zoneEtat, zoneJour, zoneAvance,
     h('section', {class: 'bloc'}, h('h3', {}, '🗂 Vidéos des 7 derniers jours'), listeVideos(videos)));
@@ -121,20 +143,21 @@ const vueTech = async () => {
   // Ce qui tourne en ce moment sur GitHub (préparation du matin, fabrication, publication)
   const enCours = (r) => !!r && r.status !== 'completed';
   const duJour = (r) => r.created_at.slice(0, 10) === date;
-  const avecDate = (r) => !!r.display_title?.includes(date);
+  // « Vidéo du 2026-12-01 » ne doit pas correspondre à « Vidéo du 2026-12-01-midi »
+  const avecDate = (r) => new RegExp(`${cle}(?![-\\w])`).test(r.display_title ?? '');
   const matin = runsMatin.find(duJour);
   const rendu = runsRendu.find(avecDate);
   const pub = runsPub.find(avecDate);
   const TITRES = {'brouillon.yml': '☀️ Préparation de la vidéo du jour (sujets, texte, vidéo)', 'rendu.yml': '🎬 Fabrication de la vidéo', 'publier.yml': '📤 Publication'};
-  let attente = local.lire(cleAttente(date)); // {wf, t} après un clic
+  let attente = local.lire(cleAttente(cle)); // {wf, t} après un clic
   if (typeof attente === 'number') attente = {wf: 'rendu.yml', t: attente};
-  const fini = () => { local.effacer(cleAttente(date)); afficher(); };
+  const fini = () => { local.effacer(cleAttente(cle)); afficher(); };
   const suivi = (wf, depuisT) => suivre({depot: D, workflow: wf, filtre: wf === 'brouillon.yml' ? duJour : avecDate, depuisT, zone: zoneEtat, titre: TITRES[wf], auFini: fini});
   let occupe = false;
   if (attente?.wf) {
     const dernier = {'brouillon.yml': matin, 'rendu.yml': rendu, 'publier.yml': pub}[attente.wf];
     if (!dernier || enCours(dernier) || new Date(dernier.created_at).getTime() < attente.t - 90_000) { suivi(attente.wf, attente.t); occupe = true; }
-    else { local.effacer(cleAttente(date)); attente = null; }
+    else { local.effacer(cleAttente(cle)); attente = null; }
   }
   if (!occupe) {
     const actif = [[matin, 'brouillon.yml'], [rendu, 'rendu.yml'], [pub, 'publier.yml']].find(([r]) => enCours(r));
@@ -154,17 +177,31 @@ const vueTech = async () => {
     bouton.disabled = true;
     try {
       await gh.lancer(D, wf, inputs);
-      local.ecrire(cleAttente(date), {wf, t: Date.now()});
+      local.ecrire(cleAttente(cle), {wf, t: Date.now()});
       afficher();
     } catch (e) { toast(e.message, 'erreur'); bouton.disabled = false; }
   };
 
-  if (!script) {
-    // Pas encore de script : il se prépare tout seul le matin
+  if (script?.data?.statut === 'sans_edition') {
     vider(zoneJour, h('section', {class: 'bloc'},
-      h('h3', {}, '☀️ La vidéo du jour'),
-      h('p', {}, 'Elle se prépare toute seule chaque matin vers 5 h 10 (choix des 3 sujets, texte, voix et vidéo). GitHub est parfois en retard : si elle n’est pas là, lance-la maintenant.'),
-      date === aujourdhui() && !occupe ? h('button', {class: 'principal large', onclick: (e) => lancer(e.currentTarget, 'brouillon.yml', {})}, '▶ Préparer la vidéo maintenant') : null));
+      h('h3', {}, `⏸ Pas de vidéo « ${ed.nom} » aujourd’hui`),
+      h('p', {}, `Pas assez d’infos nouvelles (${script.data.raison}). Rien à valider.`),
+      date === aujourdhui() && !occupe ? h('button', {onclick: (e) => lancer(e.currentTarget, 'brouillon.yml', {edition: ed.id, refaire: 'true'})}, '↻ Réessayer quand même') : null));
+  } else if (!script) {
+    // Pas encore de script : il se prépare tout seul
+    const bouton = h('button', {class: 'principal large', onclick: (e) => lancer(e.currentTarget, 'brouillon.yml', {edition: ed.id})}, '▶ Préparer la vidéo maintenant');
+    vider(zoneJour, h('section', {class: 'bloc'},
+      h('h3', {}, `${ed.onglet} · ${ed.nom}`),
+      h('p', {}, `Elle se prépare toute seule ${ed.prepa} (${ed.format} : sujets, texte, voix et vidéo). GitHub est parfois en retard : si elle n’est pas là, lance-la maintenant.`),
+      date === aujourdhui() && !occupe ? bouton : null));
+    // Secours : l'heure est passée et GitHub n'a rien lancé → l'app le fait toute seule (une fois toutes les 30 min au plus)
+    const cleAuto = `studio.auto.tech.${cle}`;
+    const enRetard = date === aujourdhui() && h0 >= ed.heure && h0 < ed.heure + 4 && ed.id === parHeure;
+    if (enRetard && !occupe && !runsMatin.some(enCours) && Date.now() - (local.lire(cleAuto) ?? 0) > 30 * 60 * 1000) {
+      local.ecrire(cleAuto, Date.now());
+      toast('GitHub était en retard : je lance la vidéo maintenant.', 'ok');
+      lancer(bouton, 'brouillon.yml', {edition: ed.id});
+    }
   } else {
     const s = script.data;
     const infos = [];
@@ -177,32 +214,34 @@ const vueTech = async () => {
     const valide = s.statut === 'valide';
     const pret = !!video && !occupe;
     const valider = async (bouton) => {
-      if (!confirm('Valider et publier la vidéo du jour ?')) return;
+      const programme = ed.id !== 'matin' && date === aujourdhui() && h0 < ed.heure;
+      if (!confirm(`Valider et publier « ${ed.nom} » ?${programme ? `\n\nElle sera programmée sur YouTube pour ${ed.heure} h.` : ''}`)) return;
       bouton.disabled = true;
       try {
-        const frais = await gh.lireJson(D, `data/${date}.json`);
-        await gh.ecrireJson(D, `data/${date}.json`, {...frais.data, statut: 'valide'}, frais.sha, `Validation du ${date}`);
-        await gh.lancer(D, 'publier.yml', {date});
-        local.ecrire(cleAttente(date), {wf: 'publier.yml', t: Date.now()});
+        const frais = await gh.lireJson(D, `data/${cle}.json`);
+        await gh.ecrireJson(D, `data/${cle}.json`, {...frais.data, statut: 'valide'}, frais.sha, `Validation : ${cle}`);
+        await gh.lancer(D, 'publier.yml', {date: cle});
+        local.ecrire(cleAttente(cle), {wf: 'publier.yml', t: Date.now()});
         toast('Validé ✔ Publication en cours…', 'ok');
         afficher();
       } catch (e) { toast(e.message, 'erreur'); bouton.disabled = false; }
     };
     const liste = infos.filter(Boolean);
     vider(zoneJour,
-      scriptModifiable(s, script.sha, {date, valide, publie: !!meta.youtube, occupe, nb: liste.length}),
+      scriptModifiable(s, script.sha, {date: cle, valide, publie: !!meta.youtube, occupe, nb: liste.length}),
       carte ?? (occupe ? null : h('section', {class: 'bloc'}, h('p', {}, '🎬 La vidéo n’est pas encore prête.'),
-        h('button', {onclick: (e) => lancer(e.currentTarget, 'rendu.yml', {date, publier: 'false'})}, '🎬 Fabriquer la vidéo'))),
+        h('button', {onclick: (e) => lancer(e.currentTarget, 'rendu.yml', {date: cle, publier: 'false'})}, '🎬 Fabriquer la vidéo'))),
       valide
         ? h('section', {class: 'bloc ok-bloc'},
           h('h3', {}, '✔ Validé'),
-          meta.youtube ? h('p', {}, '▶ ', h('a', {href: meta.youtube, target: '_blank', rel: 'noopener'}, 'Voir sur YouTube ↗'))
+          meta.youtube ? h('p', {}, '▶ ', h('a', {href: meta.youtube, target: '_blank', rel: 'noopener'}, 'Voir sur YouTube ↗'),
+            meta.publication === 'programme' && meta.enLigneA ? h('span', {class: 'petit'}, ` · programmée pour ${new Date(meta.enLigneA).getUTCHours()} h`) : null)
             : meta.publication === 'youtube-non-connecte' ? h('p', {}, 'La chaîne YouTube n’est pas encore connectée : télécharge la vidéo ci-dessus pour la publier.')
               : occupe ? h('p', {class: 'petit'}, 'Publication en cours…')
                 // validée mais jamais publiée (case « Publier » non cochée) : on propose de publier
                 : h('div', {},
                   h('p', {}, 'La vidéo est validée, mais pas encore publiée sur YouTube.'),
-                  h('button', {class: 'principal large', onclick: (e) => lancer(e.currentTarget, 'publier.yml', {date})}, '📤 Publier sur YouTube maintenant')))
+                  h('button', {class: 'principal large', onclick: (e) => lancer(e.currentTarget, 'publier.yml', {date: cle})}, '📤 Publier sur YouTube maintenant')))
         : pret ? h('section', {class: 'bloc valider'},
           h('button', {class: 'principal large', onclick: (e) => valider(e.currentTarget)}, '✅ Valider et publier'),
           h('p', {class: 'petit centre'}, 'Rien n’est publié tant que tu ne valides pas.')) : null);
@@ -221,7 +260,7 @@ const vueTech = async () => {
     else if (titres) rendreChoix(zone, date, titres.data);
     else zone.append(h('p', {class: 'petit'}, 'Rien à modifier pour l’instant.'));
   });
-  zoneAvance.append(details);
+  if (ed.id === 'matin') zoneAvance.append(details);
 };
 
 // ---------- Le script du jour, lisible ET modifiable directement ----------
@@ -492,7 +531,7 @@ const carteVideo = async (depot, fichier, prefixe = 'tech-en-60', titre = null) 
   };
   const copier = (texte) => navigator.clipboard.writeText(texte).then(() => toast('Copié ✔', 'ok'));
   return h('section', {class: 'bloc video'},
-    h('h3', {}, titre ?? `🎬 Vidéo du ${dateFr(date)}`, ['brouillon', 'exemple'].includes(meta.statut) ? h('span', {class: 'badge statut brouillon'}, 'TEST') : null),
+    h('h3', {}, titre ?? `🎬 ${libelleCle(date)}`, ['brouillon', 'exemple'].includes(meta.statut) ? h('span', {class: 'badge statut brouillon'}, 'TEST') : null),
     meta.titre ? h('p', {}, h('b', {}, meta.titre)) : null,
     meta.youtube ? h('p', {}, '▶ ', h('a', {href: meta.youtube, target: '_blank', rel: 'noopener'}, 'Voir sur YouTube ↗')) : null,
     lecteur.appendChild(h('button', {class: 'principal', onclick: (e) => charger(e.currentTarget)}, `▶ Afficher la vidéo (${taille(fichier.size)})`)) && lecteur,
@@ -501,12 +540,13 @@ const carteVideo = async (depot, fichier, prefixe = 'tech-en-60', titre = null) 
       h('button', {class: 'mini', onclick: () => copier(meta.description)}, '📋 Copier la description')) : null);
 };
 
-const listeVideos = (videos, surChoix = (d) => { dateTech = d; afficher(); }) => {
-  const mp4 = (videos ?? []).filter((f) => /^\d{4}-\d{2}-\d{2}\.mp4$/.test(f.name)).sort((a, b) => b.name.localeCompare(a.name));
+const listeVideos = (videos, surChoix = (d) => { dateTech = d.slice(0, 10); editionTech = editionDeCle(d).id; afficher(); }) => {
+  const ordre = (n) => `${n.slice(0, 10)}${{matin: 0, midi: 1, soir: 2}[editionDeCle(n.replace('.mp4', '')).id]}`;
+  const mp4 = (videos ?? []).filter((f) => /^\d{4}-\d{2}-\d{2}(-midi|-soir)?\.mp4$/.test(f.name)).sort((a, b) => ordre(b.name).localeCompare(ordre(a.name)));
   if (!mp4.length) return h('p', {class: 'petit'}, 'Aucune vidéo pour l\'instant.');
   return h('ul', {class: 'liste-videos'}, mp4.map((f) => {
     const d = f.name.replace('.mp4', '');
-    return h('li', {}, h('a', {href: '#', onclick: (e) => { e.preventDefault(); surChoix(d); window.scrollTo({top: 0}); }}, dateFr(d)), h('span', {class: 'petit'}, taille(f.size)));
+    return h('li', {}, h('a', {href: '#', onclick: (e) => { e.preventDefault(); surChoix(d); window.scrollTo({top: 0}); }}, libelleCle(d)), h('span', {class: 'petit'}, taille(f.size)));
   }));
 };
 
@@ -661,7 +701,7 @@ const vueReglages = () => {
     h('section', {class: 'bloc'},
       h('h3', {}, '📲 Installer l\'app'),
       boutonInstaller ?? h('p', {class: 'petit'}, 'Android / Chrome : menu ⋮ → « Installer l\'application ». iPhone : bouton Partager → « Sur l\'écran d\'accueil ».')),
-    h('p', {class: 'petit centre'}, 'Studio · version 2.7'));
+    h('p', {class: 'petit centre'}, 'Studio · version 3.0'));
 };
 
 // ---------- Installation (PWA) ----------

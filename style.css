@@ -159,3 +159,9 @@ button.large { width: 100%; padding: 14px; font-size: 17px; }
 .verification.corrige { background: #eef2ff; color: #3446a8; }
 .verification.alerte { background: #fff4e0; color: #8a5300; }
 .verification.neutre { background: #f1f1f1; color: #555; }
+
+/* Onglets des 3 éditions de Tech en 60 */
+.onglets-editions { display: flex; gap: .4rem; margin: .6rem 0 .2rem; }
+.onglets-editions button { flex: 1; padding: .55rem .3rem; border-radius: 10px; border: 1px solid rgba(127,127,127,.35); background: transparent; color: inherit; font-weight: 600; font-size: .9rem; }
+.onglets-editions button.actif { background: #22D3EE; border-color: #22D3EE; color: #070B1A; }
+.format-edition { margin: .2rem 0 .6rem; opacity: .8; }
