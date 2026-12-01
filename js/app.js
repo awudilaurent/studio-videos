@@ -226,6 +226,18 @@ const vueTech = async () => {
 
 // ---------- Le script du jour, lisible ET modifiable directement ----------
 // Chaque texte (intro, titres, ce que dit la voix, fin) est un champ : on corrige, puis « Enregistrer et refaire la vidéo ».
+// Résultat de la relecture par la 2e IA (vérificatrice)
+const verifie = (v) => {
+  if (!v) return null;
+  const details = v.problemes?.length ? ` : ${v.problemes.join(' ; ')}` : '';
+  const [classe, texte] = {
+    ok: ['ok', '✅ Vérifié par une 2e IA'],
+    corrige: ['corrige', `✎ Corrigé par la 2e IA${details}`],
+    signale: ['alerte', `⚠️ La 2e IA signale${details}`],
+  }[v.statut] ?? ['neutre', '… 2e IA indisponible, à relire toi-même'];
+  return h('p', {class: `verification ${classe}`, title: v.par ? `Modèle vérificateur : ${v.par}` : null}, texte);
+};
+
 const scriptModifiable = (s, sha, {date, valide, publie, occupe, nb}) => {
   const copie = structuredClone(s);
   let modifie = false;
@@ -266,6 +278,7 @@ const scriptModifiable = (s, sha, {date, valide, publie, occupe, nb}) => {
         h('div', {class: 'etiquette'}, `Info ${k + 1}`, t.afrique ? h('span', {class: 'badge afrique'}, 'AFRIQUE') : null,
           t.source?.nom ? h('span', {class: 'petit'}, ` · ${t.source.nom}`) : null,
           t.source?.url ? h('a', {href: t.source.url, target: '_blank', rel: 'noopener', class: 'petit'}, ' · article ↗') : null),
+        verifie(scenes.find((x) => x.verification)?.verification),
         t.titre != null ? h('label', {class: 'champ'}, h('span', {}, 'Titre affiché'), zoneTexte(t.titre, (v) => { t.titre = v; }, 2)) : null,
         scenes.map((sc, j) => sc.voix != null ? h('label', {class: 'champ'}, h('span', {}, scenes.length > 1 ? `🎙 Voix (partie ${j + 1})` : '🎙 Ce que dit la voix'),
           zoneTexte(sc.voix, (v) => { sc.voix = v; }, 3, 'voix')) : null));
@@ -628,7 +641,7 @@ const vueReglages = () => {
     h('section', {class: 'bloc'},
       h('h3', {}, '📲 Installer l\'app'),
       boutonInstaller ?? h('p', {class: 'petit'}, 'Android / Chrome : menu ⋮ → « Installer l\'application ». iPhone : bouton Partager → « Sur l\'écran d\'accueil ».')),
-    h('p', {class: 'petit centre'}, 'Studio · version 2.5'));
+    h('p', {class: 'petit centre'}, 'Studio · version 2.6'));
 };
 
 // ---------- Installation (PWA) ----------
