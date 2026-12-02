@@ -12,7 +12,7 @@ import readline from 'node:readline';
 import {execFileSync, spawn} from 'node:child_process';
 
 const APP_ID = '2485735235681152';
-const CONFIG_ID = '1403228918368808'; // configuration « Publication des videos » (pages_show_list, pages_read_engagement, pages_manage_posts)
+const CONFIG_ID = '1050553691395896'; // configuration « Facebook et Instagram » (pages_show_list, pages_read_engagement, pages_manage_posts, instagram_basic, instagram_content_publish)
 const PORT = 8765;
 const RETOUR = `http://localhost:${PORT}/`;
 const V = 'v21.0';
@@ -53,7 +53,7 @@ const code = await new Promise((resoudre, rejeter) => {
     serveur.close(); resoudre(u.searchParams.get('code'));
   }).listen(PORT, () => {
     const url = `https://www.facebook.com/${V}/dialog/oauth?client_id=${APP_ID}&redirect_uri=${encodeURIComponent(RETOUR)}&config_id=${CONFIG_ID}&response_type=code&override_default_response_type=true&state=${etat}`;
-    console.log('\n🌐 Facebook s’ouvre dans ton navigateur : choisis les pages « Tech en 60 » et « Verset du jour », puis Autorise.');
+    console.log('\n🌐 Facebook s’ouvre dans ton navigateur : choisis les pages « Tech en 60 » et « Verset du jour » (et leurs comptes Instagram), puis Autorise.');
     console.log(`   (si rien ne s’ouvre : ${url})\n`);
     spawn('cmd', ['/c', 'start', '', url.replace(/&/g, '^&')], {detached: true, stdio: 'ignore'}).unref();
   });
