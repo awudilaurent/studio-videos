@@ -92,9 +92,9 @@ const cleBrouillonLocal = (date) => `studio.edition.${date}`;
 const cleChoix = (date) => `studio.choix.${date}`;
 // 3 éditions par jour : matin (3 infos), midi (« Le Zoom »), soir (« Le Flash »)
 const EDITIONS = [
-  {id: 'matin', onglet: '☀️ Matin', nom: 'Tech en 60', heure: 5, prepa: 'vers 5 h', format: '3 infos, dont 1 Afrique'},
-  {id: 'midi', onglet: '🕛 Midi', nom: 'Le Zoom de midi', heure: 12, prepa: 'vers 11 h 30', format: '1 info expliquée en profondeur'},
-  {id: 'soir', onglet: '🌆 Soir', nom: 'Le Flash du soir', heure: 17, prepa: 'vers 16 h 30', format: '4 infos express'},
+  {id: 'matin', onglet: '📰 3 infos', nom: 'Tes 3 infos tech du jour', heure: 5, prepa: 'vers 5 h', format: '3 infos, dont 1 Afrique'},
+  {id: 'midi', onglet: '🔍 Zoom', nom: 'Le Zoom', heure: 12, prepa: 'vers 11 h 30', format: '1 info expliquée en profondeur'},
+  {id: 'soir', onglet: '⚡ Flash', nom: 'Le Flash', heure: 17, prepa: 'vers 16 h 30', format: '4 infos express'},
 ];
 const cleDe = (date, ed) => (ed === 'matin' ? date : `${date}-${ed}`);
 const editionDeCle = (cle) => EDITIONS.find((e) => cle.endsWith(`-${e.id}`)) ?? EDITIONS[0];
@@ -745,7 +745,7 @@ const vueReglages = () => {
     h('section', {class: 'bloc'},
       h('h3', {}, '📲 Installer l\'app'),
       boutonInstaller ?? h('p', {class: 'petit'}, 'Android / Chrome : menu ⋮ → « Installer l\'application ». iPhone : bouton Partager → « Sur l\'écran d\'accueil ».')),
-    h('p', {class: 'petit centre'}, 'Studio · version 3.1'));
+    h('p', {class: 'petit centre'}, 'Studio · version 3.2'));
 };
 
 // ---------- Installation (PWA) ----------
