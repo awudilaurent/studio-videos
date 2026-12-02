@@ -61,10 +61,23 @@ const code = await new Promise((resoudre, rejeter) => {
 
 const court = await graph('oauth/access_token', {client_id: APP_ID, client_secret: SECRET, redirect_uri: RETOUR, code});
 const long = await graph('oauth/access_token', {grant_type: 'fb_exchange_token', client_id: APP_ID, client_secret: SECRET, fb_exchange_token: court.access_token});
-const pages = await graph('me/accounts', {access_token: long.access_token, fields: 'id,name,access_token,instagram_business_account{id,username}', limit: '100'});
+const CHAMPS = 'id,name,access_token,instagram_business_account{id,username}';
+const pages = await graph('me/accounts', {access_token: long.access_token, fields: CHAMPS, limit: '100'});
+const liste = [...(pages.data ?? [])];
+// Pages rangées dans un portefeuille professionnel (c'est le cas dès qu'Instagram est relié) : on les cherche aussi là
+if (!liste.some((p) => PAGES[p.name])) {
+  const portefeuilles = await graph('me/businesses', {access_token: long.access_token, fields: `name,owned_pages{${CHAMPS}},client_pages{${CHAMPS}}`, limit: '50'}).catch((e) => {
+    console.warn(`(portefeuilles illisibles : ${e.message})`); return {data: []};
+  });
+  for (const b of portefeuilles.data ?? []) liste.push(...(b.owned_pages?.data ?? []), ...(b.client_pages?.data ?? []));
+}
+const autorisations = await graph('me/permissions', {access_token: long.access_token}).catch(() => ({data: []}));
+console.log(`Pages vues par Facebook : ${liste.map((p) => p.name).join(', ') || 'aucune'}`);
+console.log(`Autorisations accordées : ${(autorisations.data ?? []).filter((a) => a.status === 'granted').map((a) => a.permission).join(', ') || 'aucune'}\n`);
 
 let ok = 0;
-for (const p of pages.data ?? []) {
+for (const p of liste) {
+  if (!p.access_token) continue;
   const depot = PAGES[p.name];
   if (!depot) continue;
   secret(depot, 'FB_PAGE_ID', p.id);
