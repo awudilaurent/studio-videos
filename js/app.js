@@ -514,6 +514,11 @@ const carteVideo = async (depot, fichier, prefixe = 'tech-en-60', titre = null) 
   const date = fichier.name.replace('.mp4', '');
   const meta = (await gh.lireJson(depot, `${date}.json`, 'videos').catch(() => null))?.data ?? {};
   const lecteur = h('div', {class: 'lecteur'});
+  // Légende TikTok : le titre, puis la ligne de hashtags de la description (+ #fyp)
+  const hashtags = (meta.description ?? '').split('\n').filter((l) => l.trim().startsWith('#')).pop() ?? '';
+  const legendeTikTok = `${meta.titre ?? ''}\n\n${hashtags} #fyp`.trim();
+  const cleTikTok = `studio.tiktok.${depot}.${date}`;
+  const dejaTikTok = local.lire(cleTikTok);
   const charger = async (b) => {
     b.disabled = true;
     b.textContent = '⏳ Téléchargement…';
@@ -522,18 +527,40 @@ const carteVideo = async (depot, fichier, prefixe = 'tech-en-60', titre = null) 
       const url = URL.createObjectURL(new Blob([blob], {type: 'video/mp4'}));
       const nom = `${prefixe}-${date}.mp4`;
       const fichierPartage = new File([blob], nom, {type: 'video/mp4'});
+      const partageFichier = navigator.canShare?.({files: [fichierPartage]});
+      // TikTok : la description (titre + hashtags) est copiée, puis la vidéo est envoyée à l'app TikTok du téléphone.
+      // Sur ordinateur : description copiée, vidéo téléchargée et page d'envoi de TikTok ouverte.
+      const tiktok = async () => {
+        await navigator.clipboard.writeText(legendeTikTok).catch(() => {});
+        if (partageFichier) {
+          try { await navigator.share({files: [fichierPartage]}); } catch { return; }
+        } else {
+          const a = h('a', {href: url, download: nom}); document.body.append(a); a.click(); a.remove();
+          window.open('https://www.tiktok.com/tiktokstudio/upload', '_blank', 'noopener');
+        }
+        local.ecrire(cleTikTok, Date.now());
+        toast('Description copiée : dans TikTok, colle-la puis publie.', 'ok');
+      };
       vider(lecteur,
         h('video', {src: url, controls: true, playsInline: true, preload: 'metadata'}),
         h('div', {class: 'boutons'},
-          h('a', {href: url, download: nom, class: 'bouton principal'}, '⬇ Télécharger'),
-          navigator.canShare?.({files: [fichierPartage]}) ? h('button', {onclick: () => navigator.share({files: [fichierPartage], title: meta.titre ?? nom}).catch(() => {})}, '📤 Partager (WhatsApp, TikTok…)') : null));
+          h('button', {class: 'principal tiktok', onclick: tiktok}, '🎵 Publier sur TikTok'),
+          h('a', {href: url, download: nom, class: 'bouton'}, '⬇ Télécharger'),
+          partageFichier ? h('button', {onclick: () => navigator.share({files: [fichierPartage], title: meta.titre ?? nom}).catch(() => {})}, '📤 Partager (WhatsApp…)') : null),
+        h('p', {class: 'petit'}, partageFichier
+          ? 'TikTok : choisis l’app TikTok dans la liste, puis colle la description (déjà copiée) et publie.'
+          : 'TikTok : la vidéo se télécharge et la page d’envoi de TikTok s’ouvre ; colle la description (déjà copiée).'));
     } catch (e) { toast(e.message, 'erreur'); b.disabled = false; b.textContent = '▶ Réessayer'; }
   };
   const copier = (texte) => navigator.clipboard.writeText(texte).then(() => toast('Copié ✔', 'ok'));
   return h('section', {class: 'bloc video'},
     h('h3', {}, titre ?? `🎬 ${libelleCle(date)}`, ['brouillon', 'exemple'].includes(meta.statut) ? h('span', {class: 'badge statut brouillon'}, 'TEST') : null),
     meta.titre ? h('p', {}, h('b', {}, meta.titre)) : null,
-    meta.youtube ? h('p', {}, '▶ ', h('a', {href: meta.youtube, target: '_blank', rel: 'noopener'}, 'Voir sur YouTube ↗')) : null,
+    meta.youtube || meta.facebook || meta.instagram || dejaTikTok ? h('p', {class: 'reseaux'},
+      meta.youtube ? h('a', {href: meta.youtube, target: '_blank', rel: 'noopener'}, '▶ YouTube ↗') : null,
+      meta.facebook ? h('a', {href: meta.facebook, target: '_blank', rel: 'noopener'}, 'Facebook ↗') : null,
+      meta.instagram ? h('a', {href: meta.instagram, target: '_blank', rel: 'noopener'}, 'Instagram ↗') : null,
+      dejaTikTok ? h('span', {class: 'petit'}, `✔ envoyée sur TikTok ${depuis(new Date(dejaTikTok).toISOString())}`) : null) : null,
     lecteur.appendChild(h('button', {class: 'principal', onclick: (e) => charger(e.currentTarget)}, `▶ Afficher la vidéo (${taille(fichier.size)})`)) && lecteur,
     meta.description ? h('div', {class: 'boutons'},
       h('button', {class: 'mini', onclick: () => copier(meta.titre ?? '')}, '📋 Copier le titre'),
