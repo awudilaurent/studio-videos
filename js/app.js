@@ -93,6 +93,7 @@ const cleChoix = (date) => `studio.choix.${date}`;
 // 3 éditions par jour : matin (3 infos), midi (« Le Zoom »), soir (« Le Flash »)
 const EDITIONS = [
   {id: 'matin', onglet: '📰 3 infos', nom: 'Tes 3 infos tech du jour', heure: 5, prepa: 'vers 5 h', format: '3 infos, dont 1 Afrique'},
+  {id: 'choc', onglet: '💥 Choc', nom: 'L’info choc', heure: 10, prepa: 'vers 9 h 30', format: '1 image forte en musique, 8 s'},
   {id: 'midi', onglet: '🔍 Zoom', nom: 'Le Zoom', heure: 12, prepa: 'vers 11 h 30', format: '1 info expliquée en profondeur'},
   {id: 'soir', onglet: '⚡ Flash', nom: 'Le Flash', heure: 17, prepa: 'vers 16 h 30', format: '4 infos express'},
 ];
@@ -107,7 +108,7 @@ const vueTech = async () => {
   const scripts = await Promise.all(EDITIONS.map((e) => gh.lireJson(D, `data/${cleDe(date, e.id)}.json`).catch(() => null)));
   // Édition affichée : celle que tu as choisie, sinon la première qui attend ta validation, sinon celle de l'heure
   const h0 = new Date().getUTCHours();
-  const parHeure = date !== aujourdhui() ? 'matin' : h0 < 11 ? 'matin' : h0 < 16 ? 'midi' : 'soir';
+  const parHeure = date !== aujourdhui() ? 'matin' : h0 < 9 ? 'matin' : h0 < 11 ? 'choc' : h0 < 16 ? 'midi' : 'soir';
   const edId = editionTech ?? EDITIONS[scripts.findIndex((x) => x?.data?.statut === 'a_valider')]?.id ?? parHeure;
   const ed = EDITIONS.find((e) => e.id === edId);
   const cle = cleDe(date, ed.id);
@@ -568,8 +569,8 @@ const carteVideo = async (depot, fichier, prefixe = 'tech-en-60', titre = null) 
 };
 
 const listeVideos = (videos, surChoix = (d) => { dateTech = d.slice(0, 10); editionTech = editionDeCle(d).id; afficher(); }, libelle = libelleCle) => {
-  const ordre = (n) => `${n.slice(0, 10)}${{matin: 0, midi: 1, soir: 2}[editionDeCle(n.replace('.mp4', '')).id]}`;
-  const mp4 = (videos ?? []).filter((f) => /^\d{4}-\d{2}-\d{2}(-midi|-soir)?\.mp4$/.test(f.name)).sort((a, b) => ordre(b.name).localeCompare(ordre(a.name)));
+  const ordre = (n) => `${n.slice(0, 10)}${{matin: 0, choc: 1, midi: 2, soir: 3}[editionDeCle(n.replace('.mp4', '')).id]}`;
+  const mp4 = (videos ?? []).filter((f) => /^\d{4}-\d{2}-\d{2}(-midi|-soir|-choc|-carte)?\.mp4$/.test(f.name)).sort((a, b) => ordre(b.name).localeCompare(ordre(a.name)));
   if (!mp4.length) return h('p', {class: 'petit'}, 'Aucune vidéo pour l\'instant.');
   return h('ul', {class: 'liste-videos'}, mp4.map((f) => {
     const d = f.name.replace('.mp4', '');
@@ -591,7 +592,7 @@ const vueVerset = async () => {
   const quotidiens = runs.filter((r) => !estBonus(r));
   const bonusRuns = runs.filter(estBonus);
   const dernier = quotidiens[0];
-  const tous = (videos ?? []).filter((f) => /^\d{4}-\d{2}-\d{2}(-midi|-soir)?\.mp4$/.test(f.name));
+  const tous = (videos ?? []).filter((f) => /^\d{4}-\d{2}-\d{2}(-midi|-soir|-choc|-carte)?\.mp4$/.test(f.name));
   const mp4 = tous.filter((f) => /^\d{4}-\d{2}-\d{2}\.mp4$/.test(f.name)).sort((a, b) => b.name.localeCompare(a.name));
   const bonus = (videos ?? []).filter((f) => /^\d{4}-\d{2}-\d{2}-bonus\.mp4$/.test(f.name)).sort((a, b) => b.name.localeCompare(a.name))[0];
   const montrer = async (d) => {
@@ -646,6 +647,7 @@ const vueVerset = async () => {
   // Éditions de midi (exhortation, déclaration, promesse) et du soir (bénédiction, prière, méditation), en alternance
   const EDITIONS_V = [
     {id: 'midi', titre: '☀️ Message de midi', detail: 'Exhortation, déclaration ou promesse, en alternance', prepa: 11, enLigne: 12},
+    {id: 'carte', titre: '🕊 La carte du jour', detail: 'Un verset et une courte méditation, en image et en musique', prepa: 14, enLigne: 15},
     {id: 'soir', titre: '🌙 Message du soir', detail: 'Bénédiction, prière ou méditation, en alternance', prepa: 19, enLigne: 20},
   ];
   const h0 = new Date().getUTCHours();
@@ -702,7 +704,7 @@ const vueVerset = async () => {
         h('span', {}, r.status !== 'completed' ? '⏳' : r.conclusion === 'success' ? '✔' : '✖'),
         h('a', {href: r.html_url, target: '_blank', rel: 'noopener'}, dateFr(r.created_at, true)),
         h('span', {class: 'petit'}, estBonus(r) ? 'bonus' : r.event === 'schedule' ? 'auto' : 'manuel'))))),
-    tous.length ? h('section', {class: 'bloc'}, h('h3', {}, '🗂 Vidéos des 7 derniers jours'), listeVideos(videos, montrer, (d) => `${dateFr(d.slice(0, 10))}${d.endsWith('-midi') ? ' · midi' : d.endsWith('-soir') ? ' · soir' : ''}`)) : null);
+    tous.length ? h('section', {class: 'bloc'}, h('h3', {}, '🗂 Vidéos des 7 derniers jours'), listeVideos(videos, montrer, (d) => `${dateFr(d.slice(0, 10))}${d.endsWith('-midi') ? ' · midi' : d.endsWith('-carte') ? ' · carte' : d.endsWith('-soir') ? ' · soir' : ''}`)) : null);
   if (editionEnRetard >= 0) {
     const ed = EDITIONS_V[editionEnRetard];
     local.ecrire(`studio.auto.verset.${jour}-${ed.id}`, Date.now());
@@ -772,7 +774,7 @@ const vueReglages = () => {
     h('section', {class: 'bloc'},
       h('h3', {}, '📲 Installer l\'app'),
       boutonInstaller ?? h('p', {class: 'petit'}, 'Android / Chrome : menu ⋮ → « Installer l\'application ». iPhone : bouton Partager → « Sur l\'écran d\'accueil ».')),
-    h('p', {class: 'petit centre'}, 'Studio · version 3.3'));
+    h('p', {class: 'petit centre'}, 'Studio · version 3.4'));
 };
 
 // ---------- Installation (PWA) ----------
