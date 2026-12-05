@@ -12,13 +12,15 @@ const PROPRIETAIRE = 'awudilaurent';
 
 // [première heure, dernière heure] pendant lesquelles on surveille chaque édition
 const TECH = [
-  {edition: 'matin', debut: 5, fin: 10, fichier: (j) => `data/${j}.json`},
+  {edition: 'matin', debut: 5, fin: 8, fichier: (j) => `data/${j}.json`},
+  {edition: 'choc', debut: 9, fin: 10, fichier: (j) => `data/${j}-choc.json`},
   {edition: 'midi', debut: 11, fin: 15, fichier: (j) => `data/${j}-midi.json`},
   {edition: 'soir', debut: 16, fin: 20, fichier: (j) => `data/${j}-soir.json`},
 ];
 const VERSET = [
   {edition: 'matin', debut: 5, fin: 10, cle: (j) => j},
-  {edition: 'midi', debut: 11, fin: 15, cle: (j) => `${j}-midi`},
+  {edition: 'midi', debut: 11, fin: 13, cle: (j) => `${j}-midi`},
+  {edition: 'carte', debut: 14, fin: 16, cle: (j) => `${j}-carte`},
   {edition: 'soir', debut: 19, fin: 22, cle: (j) => `${j}-soir`},
 ];
 
