@@ -1,6 +1,6 @@
 // Service worker : garde l'interface en cache pour qu'elle s'ouvre instantanément (même hors ligne).
 // Les données (GitHub) ne sont jamais mises en cache : elles sont toujours lues en direct.
-const VERSION = 'studio-v19';
+const VERSION = 'studio-v20';
 const FICHIERS = ['./', 'index.html', 'style.css', 'manifest.webmanifest', 'js/app.js', 'js/github.js', 'js/dom.js', 'js/editeur.js', 'js/notifications.js',
   'icones/icone.svg', 'icones/icone-192.png', 'icones/icone-512.png'];
 

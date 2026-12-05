@@ -84,6 +84,13 @@ const suivre = ({depot, workflow, filtre, depuisT, zone, titre, auFini}) => {
   minuteries.push(setInterval(tour, 8000));
 };
 
+// Vidéos et images du jour (une image .jpg sans vidéo du même nom est une publication « image » ; sinon c'est la miniature)
+const medias = (fichiers) => {
+  const noms = new Set((fichiers ?? []).map((f) => f.name));
+  return (fichiers ?? []).filter((f) => f.name.endsWith('.mp4') || (f.name.endsWith('.jpg') && !noms.has(f.name.replace(/\.jpg$/, '.mp4'))));
+};
+const sansExt = (nom) => nom.replace(/\.(mp4|jpg)$/, '');
+
 // ====================================================================================
 // TECH EN 60
 // ====================================================================================
@@ -120,7 +127,7 @@ const vueTech = async () => {
     gh.executions(D, 'brouillon.yml', 5).catch(() => []),
     gh.executions(D, 'publier.yml', 10).catch(() => []),
   ]);
-  const video = videos?.find((f) => f.name === `${cle}.mp4`);
+  const video = medias(videos).find((f) => sansExt(f.name) === cle);
   const meta = video ? (await gh.lireJson(D, `${cle}.json`, 'videos').catch(() => null))?.data ?? {} : {};
   const carte = video ? await carteVideo(D, video) : null;
   const pastille = (sc) => (!sc ? '' : sc.data.statut === 'valide' ? ' ✅' : sc.data.statut === 'sans_edition' ? ' ⏸' : sc.data.statut === 'a_valider' ? ' 🟠' : '');
@@ -512,7 +519,8 @@ const rendreEditeur = (zone, date, modele, shaInitial, titres, nonEnregistre) =>
 
 // ---------- Vidéos ----------
 const carteVideo = async (depot, fichier, prefixe = 'tech-en-60', titre = null) => {
-  const date = fichier.name.replace('.mp4', '');
+  const date = sansExt(fichier.name);
+  const estImage = fichier.name.endsWith('.jpg');
   const meta = (await gh.lireJson(depot, `${date}.json`, 'videos').catch(() => null))?.data ?? {};
   const lecteur = h('div', {class: 'lecteur'});
   // Légende TikTok : le titre, puis la ligne de hashtags de la description (+ #fyp)
@@ -525,9 +533,10 @@ const carteVideo = async (depot, fichier, prefixe = 'tech-en-60', titre = null) 
     b.textContent = '⏳ Téléchargement…';
     try {
       const blob = await gh.blob(depot, fichier.name, 'videos');
-      const url = URL.createObjectURL(new Blob([blob], {type: 'video/mp4'}));
-      const nom = `${prefixe}-${date}.mp4`;
-      const fichierPartage = new File([blob], nom, {type: 'video/mp4'});
+      const type = estImage ? 'image/jpeg' : 'video/mp4';
+      const url = URL.createObjectURL(new Blob([blob], {type}));
+      const nom = `${prefixe}-${date}.${estImage ? 'jpg' : 'mp4'}`;
+      const fichierPartage = new File([blob], nom, {type});
       const partageFichier = navigator.canShare?.({files: [fichierPartage]});
       // TikTok : la description (titre + hashtags) est copiée, puis la vidéo est envoyée à l'app TikTok du téléphone.
       // Sur ordinateur : description copiée, vidéo téléchargée et page d'envoi de TikTok ouverte.
@@ -543,7 +552,7 @@ const carteVideo = async (depot, fichier, prefixe = 'tech-en-60', titre = null) 
         toast('Description copiée : dans TikTok, colle-la puis publie.', 'ok');
       };
       vider(lecteur,
-        h('video', {src: url, controls: true, playsInline: true, preload: 'metadata'}),
+        estImage ? h('img', {src: url, alt: meta.titre ?? nom, style: {width: '100%', borderRadius: '12px'}}) : h('video', {src: url, controls: true, playsInline: true, preload: 'metadata'}),
         h('div', {class: 'boutons'},
           h('button', {class: 'principal tiktok', onclick: tiktok}, '🎵 Publier sur TikTok'),
           h('a', {href: url, download: nom, class: 'bouton'}, '⬇ Télécharger'),
@@ -562,18 +571,18 @@ const carteVideo = async (depot, fichier, prefixe = 'tech-en-60', titre = null) 
       meta.facebook ? h('a', {href: meta.facebook, target: '_blank', rel: 'noopener'}, 'Facebook ↗') : null,
       meta.instagram ? h('a', {href: meta.instagram, target: '_blank', rel: 'noopener'}, 'Instagram ↗') : null,
       dejaTikTok ? h('span', {class: 'petit'}, `✔ envoyée sur TikTok ${depuis(new Date(dejaTikTok).toISOString())}`) : null) : null,
-    lecteur.appendChild(h('button', {class: 'principal', onclick: (e) => charger(e.currentTarget)}, `▶ Afficher la vidéo (${taille(fichier.size)})`)) && lecteur,
+    lecteur.appendChild(h('button', {class: 'principal', onclick: (e) => charger(e.currentTarget)}, `${estImage ? '🖼 Afficher l’image' : '▶ Afficher la vidéo'} (${taille(fichier.size)})`)) && lecteur,
     meta.description ? h('div', {class: 'boutons'},
       h('button', {class: 'mini', onclick: () => copier(meta.titre ?? '')}, '📋 Copier le titre'),
       h('button', {class: 'mini', onclick: () => copier(meta.description)}, '📋 Copier la description')) : null);
 };
 
 const listeVideos = (videos, surChoix = (d) => { dateTech = d.slice(0, 10); editionTech = editionDeCle(d).id; afficher(); }, libelle = libelleCle) => {
-  const ordre = (n) => `${n.slice(0, 10)}${{matin: 0, choc: 1, midi: 2, soir: 3}[editionDeCle(n.replace('.mp4', '')).id]}`;
-  const mp4 = (videos ?? []).filter((f) => /^\d{4}-\d{2}-\d{2}(-midi|-soir|-choc|-carte)?\.mp4$/.test(f.name)).sort((a, b) => ordre(b.name).localeCompare(ordre(a.name)));
+  const ordre = (n) => `${n.slice(0, 10)}${{matin: 0, choc: 1, midi: 2, soir: 3}[editionDeCle(sansExt(n)).id]}`;
+  const mp4 = medias(videos).filter((f) => /^\d{4}-\d{2}-\d{2}(-midi|-soir|-choc|-carte)?\.(mp4|jpg)$/.test(f.name)).sort((a, b) => ordre(b.name).localeCompare(ordre(a.name)));
   if (!mp4.length) return h('p', {class: 'petit'}, 'Aucune vidéo pour l\'instant.');
   return h('ul', {class: 'liste-videos'}, mp4.map((f) => {
-    const d = f.name.replace('.mp4', '');
+    const d = sansExt(f.name);
     return h('li', {}, h('a', {href: '#', onclick: (e) => { e.preventDefault(); surChoix(d); window.scrollTo({top: 0}); }}, libelle(d)), h('span', {class: 'petit'}, taille(f.size)));
   }));
 };
@@ -592,11 +601,11 @@ const vueVerset = async () => {
   const quotidiens = runs.filter((r) => !estBonus(r));
   const bonusRuns = runs.filter(estBonus);
   const dernier = quotidiens[0];
-  const tous = (videos ?? []).filter((f) => /^\d{4}-\d{2}-\d{2}(-midi|-soir|-choc|-carte)?\.mp4$/.test(f.name));
+  const tous = medias(videos).filter((f) => /^\d{4}-\d{2}-\d{2}(-midi|-soir|-choc|-carte)?\.(mp4|jpg)$/.test(f.name));
   const mp4 = tous.filter((f) => /^\d{4}-\d{2}-\d{2}\.mp4$/.test(f.name)).sort((a, b) => b.name.localeCompare(a.name));
   const bonus = (videos ?? []).filter((f) => /^\d{4}-\d{2}-\d{2}-bonus\.mp4$/.test(f.name)).sort((a, b) => b.name.localeCompare(a.name))[0];
   const montrer = async (d) => {
-    const f = tous.find((x) => x.name === `${d}.mp4`);
+    const f = tous.find((x) => sansExt(x.name) === d);
     vider(zoneVideo, f ? await carteVideo(V, f, 'verset-du-jour') : null);
   };
   const artefacts = !mp4.length && dernier ? await gh.artefacts(V, dernier.id).catch(() => []) : [];
@@ -665,7 +674,7 @@ const vueVerset = async () => {
   const sectionEditions = h('section', {class: 'bloc'},
     h('h3', {}, '🕊 Midi et soir'),
     EDITIONS_V.map((ed, k) => {
-      const f = tous.find((x) => x.name === `${jour}-${ed.id}.mp4`);
+      const f = tous.find((x) => sansExt(x.name) === `${jour}-${ed.id}`);
       return h('div', {class: 'partie'},
         h('div', {class: 'etiquette'}, ed.titre),
         h('p', {class: 'petit'}, `${ed.detail}. En ligne à ${ed.enLigne} h.`),
@@ -673,7 +682,7 @@ const vueVerset = async () => {
     }));
   // Secours : l'heure de mise en ligne est passée et rien n'est prêt → l'app lance la fabrication (une fois toutes les 30 min au plus)
   const editionEnRetard = !lancerSeule && !quotidienEnCours
-    ? EDITIONS_V.findIndex((ed) => h0 >= ed.enLigne && h0 < ed.enLigne + 4 && !tous.some((x) => x.name === `${jour}-${ed.id}.mp4`)
+    ? EDITIONS_V.findIndex((ed) => h0 >= ed.enLigne && h0 < ed.enLigne + 4 && !tous.some((x) => sansExt(x.name) === `${jour}-${ed.id}`)
       && Date.now() - (local.lire(`studio.auto.verset.${jour}-${ed.id}`) ?? 0) > 30 * 60 * 1000)
     : -1;
 
@@ -712,11 +721,11 @@ const vueVerset = async () => {
     lancerEdition(boutonsEditions[editionEnRetard], ed);
   }
   for (const [k, ed] of EDITIONS_V.entries()) {
-    const f = tous.find((x) => x.name === `${jour}-${ed.id}.mp4`);
+    const f = tous.find((x) => sansExt(x.name) === `${jour}-${ed.id}`);
     if (f) zonesEditions[k].append(await carteVideo(V, f, `verset-${ed.id}`, ed.titre));
   }
   if (lancerSeule) { local.ecrire(cleAuto, Date.now()); toast('GitHub était en retard : je lance la vidéo du jour.', 'ok'); lancerDuJour(boutonDuJour); }
-  if (mp4.length) await montrer(mp4[0].name.replace('.mp4', ''));
+  if (mp4.length) await montrer(sansExt(mp4[0].name));
   if (bonus) zoneBonus.append(await carteVideo(V, bonus, 'autre-verset', '✨ Ton autre verset'));
 
   const bonusEnCours = bonusRuns.find((r) => r.status !== 'completed');
@@ -774,7 +783,7 @@ const vueReglages = () => {
     h('section', {class: 'bloc'},
       h('h3', {}, '📲 Installer l\'app'),
       boutonInstaller ?? h('p', {class: 'petit'}, 'Android / Chrome : menu ⋮ → « Installer l\'application ». iPhone : bouton Partager → « Sur l\'écran d\'accueil ».')),
-    h('p', {class: 'petit centre'}, 'Studio · version 3.4'));
+    h('p', {class: 'petit centre'}, 'Studio · version 3.5'));
 };
 
 // ---------- Installation (PWA) ----------
