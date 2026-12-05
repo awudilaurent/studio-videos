@@ -169,3 +169,6 @@ button.large { width: 100%; padding: 14px; font-size: 17px; }
 /* Réseaux sociaux sur la carte vidéo */
 .reseaux { display: flex; flex-wrap: wrap; gap: .4rem .9rem; align-items: center; }
 button.tiktok { background: #111; color: #fff; border-color: #111; }
+
+/* Retouche d'une info par l'IA */
+.boutons.retouche { margin: .2rem 0 .6rem; }

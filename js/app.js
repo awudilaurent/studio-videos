@@ -160,7 +160,7 @@ const vueTech = async () => {
   let attente = local.lire(cleAttente(cle)); // {wf, t} après un clic
   if (typeof attente === 'number') attente = {wf: 'rendu.yml', t: attente};
   const fini = () => { local.effacer(cleAttente(cle)); afficher(); };
-  const suivi = (wf, depuisT) => suivre({depot: D, workflow: wf, filtre: wf === 'brouillon.yml' ? duJour : avecDate, depuisT, zone: zoneEtat, titre: TITRES[wf], auFini: fini});
+  const suivi = (wf, depuisT) => suivre({depot: D, workflow: wf, filtre: wf === 'brouillon.yml' ? () => true : avecDate, depuisT, zone: zoneEtat, titre: TITRES[wf], auFini: fini});
   let occupe = false;
   if (attente?.wf) {
     const dernier = {'brouillon.yml': matin, 'rendu.yml': rendu, 'publier.yml': pub}[attente.wf];
@@ -311,6 +311,23 @@ const scriptModifiable = (s, sha, {date, valide, publie, occupe, nb}) => {
       afficher();
     } catch (e) { toast(e.message, 'erreur'); bouton.disabled = false; }
   }}, '💾 Enregistrer et refaire la vidéo');
+  // Retouche par l'IA d'une seule info : réexpliquer plus clairement (avec ta remarque) ou la remplacer par une autre.
+  // GitHub réécrit l'info, la 2e IA la relit, puis la vidéo se refait toute seule (environ 10 à 15 min).
+  const retoucher = async (b, numero, mode) => {
+    let note = '';
+    if (mode === 'clarifier') {
+      const r = prompt(`Info ${numero} : qu’est-ce qui n’allait pas ? (facultatif)\nEx. « pas clair, on ne comprend pas ce qui change pour les gens »`, '');
+      if (r === null) return;
+      note = r.trim();
+    } else if (!confirm(`Retirer l’info ${numero} et en mettre une autre à sa place ?\n\nLes autres infos ne bougent pas, puis la vidéo est refaite.`)) return;
+    b.disabled = true;
+    try {
+      await gh.lancer(cfg.depotTech, 'brouillon.yml', {edition: editionDeCle(date).id, retouche: String(numero), mode, note, date: date.slice(0, 10)});
+      local.ecrire(cleAttente(date), {wf: 'brouillon.yml', t: Date.now()});
+      toast(mode === 'remplacer' ? 'C’est parti : une autre info va prendre sa place.' : 'C’est parti : l’info va être réexpliquée.', 'ok');
+      afficher();
+    } catch (e) { toast(e.message, 'erreur'); b.disabled = false; }
+  };
   return h('section', {class: 'bloc jour script-modifiable'},
     h('h3', {}, `📝 Le script du jour (${nb} infos)`, valide ? h('span', {class: 'badge statut valide'}, 'VALIDÉ') : null),
     h('p', {class: 'petit'}, 'Tout ce qui est écrit et dit dans la vidéo. Corrige directement ici, puis enregistre : la vidéo est refaite avec ton texte.'),
@@ -326,7 +343,11 @@ const scriptModifiable = (s, sha, {date, valide, publie, occupe, nb}) => {
           t.source?.nom ? h('span', {class: 'petit'}, ` · ${t.source.nom}`) : null,
           t.source?.url ? h('a', {href: t.source.url, target: '_blank', rel: 'noopener', class: 'petit'}, ' · article ↗') : null),
         verifie(scenes.find((x) => x.verification)?.verification),
-        t.titre != null ? h('label', {class: 'champ'}, h('span', {}, 'Titre affiché'), zoneTexte(t.titre, (v) => { t.titre = v; }, 2)) : null,
+        publie || occupe ? null : h('div', {class: 'boutons retouche'},
+          h('button', {class: 'mini', onclick: (e) => retoucher(e.currentTarget, k + 1, 'clarifier')}, '💡 Réexpliquer plus clairement'),
+          h('button', {class: 'mini', onclick: (e) => retoucher(e.currentTarget, k + 1, 'remplacer')}, '🔁 Remplacer cette info')),
+        t.titre != null ? h('label', {class: 'champ'}, h('span', {}, t.gabarit === 'choc' ? 'Phrase choc' : 'Titre affiché'), zoneTexte(t.titre, (v) => { t.titre = v; }, 2)) : null,
+        t.contexte != null ? h('label', {class: 'champ'}, h('span', {}, 'En clair (l’explication sous la phrase)'), zoneTexte(t.contexte, (v) => { t.contexte = v; }, 3)) : null,
         scenes.map((sc, j) => sc.voix != null ? h('label', {class: 'champ'}, h('span', {}, scenes.length > 1 ? `🎙 Voix (partie ${j + 1})` : '🎙 Ce que dit la voix'),
           zoneTexte(sc.voix, (v) => { sc.voix = v; }, 3, 'voix')) : null));
     }),
@@ -783,7 +804,7 @@ const vueReglages = () => {
     h('section', {class: 'bloc'},
       h('h3', {}, '📲 Installer l\'app'),
       boutonInstaller ?? h('p', {class: 'petit'}, 'Android / Chrome : menu ⋮ → « Installer l\'application ». iPhone : bouton Partager → « Sur l\'écran d\'accueil ».')),
-    h('p', {class: 'petit centre'}, 'Studio · version 3.5'));
+    h('p', {class: 'petit centre'}, 'Studio · version 3.6'));
 };
 
 // ---------- Installation (PWA) ----------
