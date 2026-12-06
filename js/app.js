@@ -3,6 +3,7 @@ import {creerClient} from './github.js';
 import {dateFr, depuis, h, taille, toast, vider} from './dom.js';
 import {controles, dureeEstimee, editeur, modeleDepuisTitres, scriptFinal, versModele} from './editeur.js';
 import {bandeauNotifications, blocNotifications} from './notifications.js';
+import {vueVoix} from './voix.js';
 
 // ---------- Réglages ----------
 const CLE_CONFIG = 'studio.config';
@@ -26,7 +27,7 @@ const local = {
 };
 
 // ---------- Navigation ----------
-const ONGLETS = [['tech', 'Tech en 60'], ['verset', 'Verset du jour'], ['stats', '📊 Stats'], ['reglages', '⚙']];
+const ONGLETS = [['tech', 'Tech en 60'], ['verset', 'Verset du jour'], ['stats', '📊 Stats'], ['voix', '🎙 Ma voix'], ['reglages', '⚙']];
 const nav = () => vider(document.getElementById('onglets'), ONGLETS.map(([id, nom]) =>
   h('a', {href: `#${id}`, class: id === onglet ? 'actif' : ''}, nom)));
 
@@ -40,6 +41,7 @@ const afficher = async () => {
     if (onglet === 'tech') await vueTech();
     else if (onglet === 'verset') await vueVerset();
     else if (onglet === 'stats') await vueStats();
+    else if (onglet === 'voix') await vueVoix({gh, cfg, main, afficher, suivre});
     else vueReglages();
   } catch (e) {
     console.error(e);
@@ -891,7 +893,7 @@ const vueReglages = () => {
     h('section', {class: 'bloc'},
       h('h3', {}, '📲 Installer l\'app'),
       boutonInstaller ?? h('p', {class: 'petit'}, 'Android / Chrome : menu ⋮ → « Installer l\'application ». iPhone : bouton Partager → « Sur l\'écran d\'accueil ».')),
-    h('p', {class: 'petit centre'}, 'Studio · version 3.8'));
+    h('p', {class: 'petit centre'}, 'Studio · version 3.9'));
 };
 
 // ---------- Installation (PWA) ----------

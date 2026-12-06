@@ -187,3 +187,8 @@ button.tiktok { background: #111; color: #fff; border-color: #111; }
 .stat-ligne { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; padding: 5px 0; border-top: 1px solid var(--bord); font-size: 14px; }
 .stat-ligne a { font-weight: 700; min-width: 92px; text-decoration: none; }
 .stat-pub.meilleure { border-color: var(--orange); }
+/* 🎙 Ma voix */
+.liste-voix { list-style: none; padding: 0; margin: .4rem 0 .8rem; display: grid; gap: .6rem; }
+.liste-voix li { padding: .6rem; border: 1px solid rgba(127,127,127,.3); border-radius: 10px; }
+.liste-voix audio, .enregistreur audio { width: 100%; margin-top: .4rem; }
+.enregistreur { display: grid; gap: .4rem; margin-top: .6rem; }
