@@ -163,36 +163,41 @@ export const vueVoix = async ({gh, cfg, main, afficher, suivre}) => {
     index[sorte].length ? h('ul', {class: 'liste-voix'}, index[sorte].map((c) => ligneClip(sorte, c))) : h('p', {}, 'Aucun pour l’instant.'),
     enregistreur(sorte));
 
-  // ---------- Vidéo d'essai ----------
+  // ---------- Vidéos d'essai (jamais publiées) ----------
   const lecteurEssai = h('div');
   const pret = index.debuts.length || index.fins.length;
+  const lancerEssai = async (e, maVoix, gemini) => {
+    e.target.disabled = true;
+    const t = Date.now();
+    try {
+      await gh.lancer(depot, 'essai-voix.yml', {ma_voix: String(maVoix), gemini: String(gemini)});
+      suivre({depot, workflow: 'essai-voix.yml', filtre: () => true, depuisT: t, zone: zoneSuivi,
+        titre: `🎬 Vidéo d’essai : ${[gemini ? 'voix Gemini' : 'voix habituelle', maVoix ? 'ta voix' : null].filter(Boolean).join(' + ')}`, auFini: () => afficher()});
+    } catch (err) { toast(err.message, 'erreur'); e.target.disabled = false; }
+  };
+  const genre = essai ? [essai.gemini ? 'voix Gemini' : 'voix habituelle', essai.maVoix !== false ? 'ta voix' : null].filter(Boolean).join(' + ') : '';
   const blocEssai = h('section', {class: 'bloc'},
-    h('h3', {}, '🎬 Essayer avec ma voix'),
-    h('p', {class: 'petit'}, 'Fabrique une vidéo d’essai avec tes enregistrements. Elle n’est publiée nulle part : elle reste ici pour que tu la regardes. Tes vidéos habituelles ne changent pas.'),
-    h('div', {class: 'boutons'},
-      h('button', {class: 'principal', disabled: !pret, onclick: async (e) => {
-        e.target.disabled = true;
-        const t = Date.now();
-        try {
-          await gh.lancer(depot, 'essai-voix.yml', {});
-          suivre({depot, workflow: 'essai-voix.yml', filtre: () => true, depuisT: t, zone: zoneSuivi, titre: '🎙 Vidéo d’essai avec ta voix', auFini: () => afficher()});
-        } catch (err) { toast(err.message, 'erreur'); e.target.disabled = false; }
-      }}, pret ? '🎬 Fabriquer une vidéo d’essai' : 'Enregistre d’abord un début ou une fin'),
-      essai ? h('button', {onclick: async (e) => {
-        e.target.disabled = true; e.target.textContent = '⏳ Téléchargement…';
-        try {
-          const blob = await gh.blob(depot, 'essai-voix.mp4', 'essai');
-          vider(lecteurEssai, h('video', {controls: true, autoplay: true, playsInline: true, src: URL.createObjectURL(new Blob([blob], {type: 'video/mp4'})), style: {width: '100%', maxWidth: '360px'}}));
-          e.target.remove();
-        } catch (err) { toast(err.message, 'erreur'); e.target.disabled = false; e.target.textContent = '▶ Voir le dernier essai'; }
-      }}, '▶ Voir le dernier essai') : null),
-    essai ? h('p', {class: 'petit'}, `Dernier essai : ${dateFr(essai.quand, true)} (${essai.script}).`) : null,
+    h('h3', {}, '🎬 Vidéos d’essai'),
+    h('p', {class: 'petit'}, 'Chaque essai fabrique une vidéo qui n’est publiée nulle part : elle reste ici pour que tu la regardes (environ 5 minutes). Tes vidéos habituelles ne changent pas.'),
+    h('div', {class: 'boutons', style: {flexWrap: 'wrap'}},
+      h('button', {class: 'principal', disabled: !pret, onclick: (e) => lancerEssai(e, true, false)}, pret ? '🎙 Essai avec ma voix' : '🎙 Ma voix : enregistre d’abord'),
+      h('button', {onclick: (e) => lancerEssai(e, false, true)}, '🗣 Essai voix Gemini'),
+      pret ? h('button', {onclick: (e) => lancerEssai(e, true, true)}, '🎙+🗣 Les deux') : null),
+    essai ? h('div', {class: 'boutons'}, h('button', {onclick: async (e) => {
+      e.target.disabled = true; e.target.textContent = '⏳ Téléchargement…';
+      try {
+        const blob = await gh.blob(depot, 'essai-voix.mp4', 'essai');
+        vider(lecteurEssai, h('video', {controls: true, autoplay: true, playsInline: true, src: URL.createObjectURL(new Blob([blob], {type: 'video/mp4'})), style: {width: '100%', maxWidth: '360px'}}));
+        e.target.remove();
+      } catch (err) { toast(err.message, 'erreur'); e.target.disabled = false; e.target.textContent = '▶ Voir le dernier essai'; }
+    }}, '▶ Voir le dernier essai')) : null,
+    essai ? h('p', {class: 'petit'}, `Dernier essai : ${genre}, ${dateFr(essai.quand, true)} (${essai.script}).`) : null,
     lecteurEssai,
-    h('p', {class: 'petit'}, 'Quand le résultat te plaît, dis-le-moi : je mettrai ta voix dans les vraies vidéos.'));
+    h('p', {class: 'petit'}, 'Quand un résultat te plaît, dis-le-moi : je le mettrai dans les vraies vidéos.'));
 
   vider(main, choix,
-    h('section', {class: 'bloc'}, h('h3', {}, '🎙 Ma voix'),
-      h('p', {}, 'Enregistre quelques phrases de début et de fin. Chaque vidéo en prendra une, à tour de rôle, avec ta vraie voix.'),
+    h('section', {class: 'bloc'}, h('h3', {}, '🎙 Voix'),
+      h('p', {}, 'Deux essais possibles : ta propre voix (quelques phrases de début et de fin, prises à tour de rôle) et la voix Gemini, plus naturelle que la voix actuelle.'),
       h('p', {class: 'petit'}, 'Conseils : endroit calme, téléphone à 20 cm de la bouche, parle naturellement. Le bruit et les silences sont nettoyés automatiquement.')),
     blocSorte('debuts', '▶ Débuts de vidéo', 'Dit juste avant la vidéo (2 ou 3 secondes).'),
     blocSorte('fins', '⏹ Fins de vidéo', 'Dit à la toute fin de la vidéo.'),
