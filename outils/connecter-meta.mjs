@@ -12,7 +12,7 @@ import readline from 'node:readline';
 import {execFileSync, spawn} from 'node:child_process';
 
 const APP_ID = '2485735235681152';
-const CONFIG_ID = '1050553691395896'; // configuration « Facebook et Instagram » (pages_show_list, pages_read_engagement, pages_manage_posts, instagram_basic, instagram_content_publish)
+const CONFIG_ID = '1050553691395896'; // configuration « Facebook et Instagram » (pages_show_list, pages_read_engagement, pages_manage_posts, instagram_basic, instagram_content_publish, read_insights, instagram_manage_insights pour les stats)
 const PORT = 8765;
 const RETOUR = `http://localhost:${PORT}/`;
 const V = 'v21.0';
