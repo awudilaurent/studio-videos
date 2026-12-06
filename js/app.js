@@ -832,7 +832,7 @@ const vueStats = async () => {
     ligne('facebook', 'f Facebook', p.facebook, p.liens?.facebook),
     ligne('instagram', '◎ Instagram', p.instagram, p.liens?.instagram)));
 
-  const manque = (s.manquant ?? []).some((m) => /read_insights|Instagram/i.test(m));
+  const manque = (s.manquant ?? []).some((m) => /read_insights|Vues et partages Instagram/i.test(m));
   vider(main, choix,
     h('p', {class: 'petit'}, `Chiffres ${depuis(s.maj)} · mis à jour tout seul toutes les 3 h`),
     pages,
@@ -841,7 +841,7 @@ const vueStats = async () => {
         h('span', {}, h('b', {}, nb(somme('vues'))), ' vues'),
         h('span', {}, h('b', {}, nb(somme('jaime'))), ' j’aime'),
         h('span', {}, h('b', {}, nb(somme('commentaires'))), ' commentaires'),
-        h('span', {}, h('b', {}, nb(somme('partages'))), ' partages')),
+        manque ? null : h('span', {}, h('b', {}, nb(somme('partages'))), ' partages')),
       manque ? h('p', {class: 'petit'}, 'Les vues et partages de Facebook et Instagram ne sont pas encore comptés : il faut une autorisation de plus chez Meta. Pour l’instant ces totaux viennent surtout de YouTube.') : null,
       actualiser),
     zoneSuivi,
