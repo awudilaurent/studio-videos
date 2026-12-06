@@ -601,7 +601,7 @@ const carteVideo = async (depot, fichier, prefixe = 'tech-en-60', titre = null) 
 
 const listeVideos = (videos, surChoix = (d) => { dateTech = d.slice(0, 10); editionTech = editionDeCle(d).id; afficher(); }, libelle = libelleCle) => {
   const ordre = (n) => `${n.slice(0, 10)}${{matin: 0, choc: 1, midi: 2, soir: 3}[editionDeCle(sansExt(n)).id]}`;
-  const mp4 = medias(videos).filter((f) => /^\d{4}-\d{2}-\d{2}(-midi|-soir|-choc|-carte)?\.(mp4|jpg)$/.test(f.name)).sort((a, b) => ordre(b.name).localeCompare(ordre(a.name)));
+  const mp4 = medias(videos).filter((f) => /^\d{4}-\d{2}-\d{2}(-midi|-soir|-choc|-carte|-serie)?\.(mp4|jpg)$/.test(f.name)).sort((a, b) => ordre(b.name).localeCompare(ordre(a.name)));
   if (!mp4.length) return h('p', {class: 'petit'}, 'Aucune vidéo pour l\'instant.');
   return h('ul', {class: 'liste-videos'}, mp4.map((f) => {
     const d = sansExt(f.name);
@@ -623,7 +623,7 @@ const vueVerset = async () => {
   const quotidiens = runs.filter((r) => !estBonus(r));
   const bonusRuns = runs.filter(estBonus);
   const dernier = quotidiens[0];
-  const tous = medias(videos).filter((f) => /^\d{4}-\d{2}-\d{2}(-midi|-soir|-choc|-carte)?\.(mp4|jpg)$/.test(f.name));
+  const tous = medias(videos).filter((f) => /^\d{4}-\d{2}-\d{2}(-midi|-soir|-choc|-carte|-serie)?\.(mp4|jpg)$/.test(f.name));
   const mp4 = tous.filter((f) => /^\d{4}-\d{2}-\d{2}\.mp4$/.test(f.name)).sort((a, b) => b.name.localeCompare(a.name));
   const bonus = (videos ?? []).filter((f) => /^\d{4}-\d{2}-\d{2}-bonus\.mp4$/.test(f.name)).sort((a, b) => b.name.localeCompare(a.name))[0];
   const montrer = async (d) => {
@@ -678,7 +678,8 @@ const vueVerset = async () => {
   // Éditions de midi (exhortation, déclaration, promesse) et du soir (bénédiction, prière, méditation), en alternance
   const EDITIONS_V = [
     {id: 'midi', titre: '☀️ Message de midi', detail: 'Exhortation, déclaration ou promesse, en alternance', prepa: 11, enLigne: 12},
-    {id: 'carte', titre: '🕊 La carte du jour', detail: 'Un verset et une courte méditation, en image et en musique', prepa: 14, enLigne: 15},
+    {id: 'carte', titre: '🕊 La carte du jour', detail: 'Un verset et une courte méditation, en image et en musique (le mercredi : la série)', prepa: 14, enLigne: 15, jours: [0, 1, 2, 4, 5, 6]},
+    {id: 'serie', titre: '📖 La série', detail: 'Un verset d’une série par thème (Paix, Courage…) : mercredi 15 h, samedi et dimanche 9 h', prepa: 8, enLigne: new Date().getUTCDay() === 3 ? 15 : 9, jours: [0, 3, 6]},
     {id: 'soir', titre: '🌙 Message du soir', detail: 'Bénédiction, prière ou méditation, en alternance', prepa: 19, enLigne: 20},
   ];
   const h0 = new Date().getUTCHours();
@@ -704,7 +705,7 @@ const vueVerset = async () => {
     }));
   // Secours : l'heure de mise en ligne est passée et rien n'est prêt → l'app lance la fabrication (une fois toutes les 30 min au plus)
   const editionEnRetard = !lancerSeule && !quotidienEnCours
-    ? EDITIONS_V.findIndex((ed) => h0 >= ed.enLigne && h0 < ed.enLigne + 4 && !tous.some((x) => sansExt(x.name) === `${jour}-${ed.id}`)
+    ? EDITIONS_V.findIndex((ed) => (!ed.jours || ed.jours.includes(new Date().getUTCDay())) && h0 >= ed.enLigne && h0 < ed.enLigne + 4 && !tous.some((x) => sansExt(x.name) === `${jour}-${ed.id}`)
       && Date.now() - (local.lire(`studio.auto.verset.${jour}-${ed.id}`) ?? 0) > 30 * 60 * 1000)
     : -1;
 
@@ -735,7 +736,7 @@ const vueVerset = async () => {
         h('span', {}, r.status !== 'completed' ? '⏳' : r.conclusion === 'success' ? '✔' : '✖'),
         h('a', {href: r.html_url, target: '_blank', rel: 'noopener'}, dateFr(r.created_at, true)),
         h('span', {class: 'petit'}, estBonus(r) ? 'bonus' : r.event === 'schedule' ? 'auto' : 'manuel'))))),
-    tous.length ? h('section', {class: 'bloc'}, h('h3', {}, '🗂 Vidéos des 7 derniers jours'), listeVideos(videos, montrer, (d) => `${dateFr(d.slice(0, 10))}${d.endsWith('-midi') ? ' · midi' : d.endsWith('-carte') ? ' · carte' : d.endsWith('-soir') ? ' · soir' : ''}`)) : null);
+    tous.length ? h('section', {class: 'bloc'}, h('h3', {}, '🗂 Vidéos des 7 derniers jours'), listeVideos(videos, montrer, (d) => `${dateFr(d.slice(0, 10))}${d.endsWith('-midi') ? ' · midi' : d.endsWith('-carte') ? ' · carte' : d.endsWith('-serie') ? ' · série' : d.endsWith('-soir') ? ' · soir' : ''}`)) : null);
   if (editionEnRetard >= 0) {
     const ed = EDITIONS_V[editionEnRetard];
     local.ecrire(`studio.auto.verset.${jour}-${ed.id}`, Date.now());
@@ -813,7 +814,7 @@ const vueStats = async () => {
   const somme = (champ) => pubs.reduce((t, [, p]) => t + ['youtube', 'facebook', 'instagram'].reduce((u, r) => u + (Number(p[r]?.[champ]) || 0), 0), 0);
   const vuesDe = (p) => ['youtube', 'facebook', 'instagram'].reduce((u, r) => u + (Number(p[r]?.vues) || 0), 0);
   const meilleure = pubs.reduce((m, x) => (!m || vuesDe(x[1]) > vuesDe(m[1]) ? x : m), null)?.[0];
-  const libelle = chaineStats === 'tech' ? libelleCle : (c) => `${dateFr(c.slice(0, 10))}${c.length > 10 ? ` · ${{midi: 'Midi', soir: 'Soir', carte: 'Carte du jour'}[c.slice(11)] ?? c.slice(11)}` : ''}`;
+  const libelle = chaineStats === 'tech' ? libelleCle : (c) => `${dateFr(c.slice(0, 10))}${c.length > 10 ? ` · ${{midi: 'Midi', soir: 'Soir', carte: 'Carte du jour', serie: 'Série'}[c.slice(11)] ?? c.slice(11)}` : ''}`;
   const ligne = (r, nom, st, lien) => {
     if (!st && !lien) return null;
     const bouts = [];
@@ -890,7 +891,7 @@ const vueReglages = () => {
     h('section', {class: 'bloc'},
       h('h3', {}, '📲 Installer l\'app'),
       boutonInstaller ?? h('p', {class: 'petit'}, 'Android / Chrome : menu ⋮ → « Installer l\'application ». iPhone : bouton Partager → « Sur l\'écran d\'accueil ».')),
-    h('p', {class: 'petit centre'}, 'Studio · version 3.7'));
+    h('p', {class: 'petit centre'}, 'Studio · version 3.8'));
 };
 
 // ---------- Installation (PWA) ----------
