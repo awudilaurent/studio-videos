@@ -172,3 +172,18 @@ button.tiktok { background: #111; color: #fff; border-color: #111; }
 
 /* Retouche d'une info par l'IA */
 .boutons.retouche { margin: .2rem 0 .6rem; }
+
+/* ---------- Stats ---------- */
+.stats-pages { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 14px; }
+.stat-page { background: var(--carte); border: 1px solid var(--bord); border-radius: 14px; padding: 12px; }
+.stat-page .reseau { font-weight: 700; font-size: 14px; }
+.stat-page .gros { font-size: 30px; font-weight: 800; line-height: 1.1; margin: 4px 0 0; }
+.stat-page .hausse { color: var(--vert); font-size: 13px; font-weight: 700; }
+.stat-page.youtube { border-top: 4px solid #FF0033; } .stat-page.facebook { border-top: 4px solid #1877F2; }
+.stat-page.instagram { border-top: 4px solid #E1306C; } .stat-page.tiktok { border-top: 4px solid #25F4EE; }
+.totaux { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 15px; }
+.totaux b { font-size: 20px; }
+.stat-pub h4 { margin: 0 0 6px; font-size: 15px; }
+.stat-ligne { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; padding: 5px 0; border-top: 1px solid var(--bord); font-size: 14px; }
+.stat-ligne a { font-weight: 700; min-width: 92px; text-decoration: none; }
+.stat-pub.meilleure { border-color: var(--orange); }

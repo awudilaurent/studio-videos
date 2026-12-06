@@ -26,7 +26,7 @@ const local = {
 };
 
 // ---------- Navigation ----------
-const ONGLETS = [['tech', 'Tech en 60'], ['verset', 'Verset du jour'], ['reglages', '⚙']];
+const ONGLETS = [['tech', 'Tech en 60'], ['verset', 'Verset du jour'], ['stats', '📊 Stats'], ['reglages', '⚙']];
 const nav = () => vider(document.getElementById('onglets'), ONGLETS.map(([id, nom]) =>
   h('a', {href: `#${id}`, class: id === onglet ? 'actif' : ''}, nom)));
 
@@ -39,6 +39,7 @@ const afficher = async () => {
   try {
     if (onglet === 'tech') await vueTech();
     else if (onglet === 'verset') await vueVerset();
+    else if (onglet === 'stats') await vueStats();
     else vueReglages();
   } catch (e) {
     console.error(e);
@@ -762,6 +763,91 @@ const vueVerset = async () => {
 // ====================================================================================
 // RÉGLAGES
 // ====================================================================================
+// ====================================================================================
+// STATS : abonnés des pages et chiffres de chaque publication (collectés toutes les 3 h par GitHub)
+let chaineStats = 'tech';
+const vueStats = async () => {
+  vider(main, h('p', {class: 'chargement'}, 'Chargement…'));
+  const depot = chaineStats === 'tech' ? cfg.depotTech : cfg.depotVerset;
+  const s = (await gh.lireJson(depot, 'stats.json', 'stats').catch(() => null))?.data;
+  const zoneSuivi = h('div');
+  const nb = (x) => (x === undefined || x === null ? '–' : Number(x).toLocaleString('fr-FR'));
+  const choix = h('div', {class: 'onglets-editions'}, [['tech', '📰 Tech en 60'], ['verset', '📖 Verset du jour']].map(([id, nom]) =>
+    h('button', {class: id === chaineStats ? 'actif' : '', onclick: () => { chaineStats = id; afficher(); }}, nom)));
+  const actualiser = h('button', {onclick: async (e) => {
+    e.target.disabled = true;
+    const t = Date.now();
+    try {
+      await gh.lancer(depot, 'stats.yml');
+      suivre({depot, workflow: 'stats.yml', filtre: () => true, depuisT: t, zone: zoneSuivi, titre: '📊 Mise à jour des chiffres', auFini: () => afficher()});
+    } catch (err) { toast(err.message, 'erreur'); e.target.disabled = false; }
+  }}, '🔄 Actualiser maintenant');
+
+  if (!s) {
+    vider(main, choix, h('section', {class: 'bloc'}, h('h3', {}, '📊 Pas encore de chiffres'),
+      h('p', {}, 'Les chiffres sont collectés toutes les 3 heures. Appuie pour les chercher tout de suite.'), actualiser), zoneSuivi);
+    return;
+  }
+
+  // Évolution des abonnés sur 7 jours
+  const histo = s.historique ?? [];
+  const il7 = histo.find((x) => x.jour >= new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10)) ?? histo[0];
+  const hausse = (r) => {
+    const a = s.pages?.[r]?.abonnes, b = il7?.[r];
+    if (a === undefined || b === undefined || il7 === histo.at(-1)) return null;
+    const d = a - b;
+    return h('div', {class: 'hausse', style: d < 0 ? {color: 'var(--rouge)'} : {}}, `${d >= 0 ? '+' : ''}${d} en 7 jours`);
+  };
+  const carte = (r, nom, p, autres) => h('div', {class: `stat-page ${r}`},
+    h('div', {class: 'reseau'}, nom), h('div', {class: 'gros'}, nb(p?.abonnes)), h('div', {class: 'petit'}, 'abonnés'),
+    hausse(r), h('div', {class: 'petit'}, autres));
+  const pages = h('div', {class: 'stats-pages'},
+    carte('youtube', '▶ YouTube', s.pages?.youtube, `${nb(s.pages?.youtube?.vues)} vues en tout`),
+    carte('facebook', 'f Facebook', s.pages?.facebook, `${nb(s.pages?.facebook?.jaime)} j’aime la page`),
+    carte('instagram', '◎ Instagram', s.pages?.instagram, `${nb(s.pages?.instagram?.publications)} publications`),
+    h('div', {class: 'stat-page tiktok'}, h('div', {class: 'reseau'}, '♪ TikTok'), h('div', {class: 'gros'}, '–'),
+      h('div', {class: 'petit'}, 'TikTok ne donne pas ses chiffres aux applis : regarde-les dans TikTok.')));
+
+  // Publications, de la plus récente à la plus ancienne
+  const pubs = Object.entries(s.publications ?? {}).sort((a, b) => b[0].localeCompare(a[0]));
+  const somme = (champ) => pubs.reduce((t, [, p]) => t + ['youtube', 'facebook', 'instagram'].reduce((u, r) => u + (Number(p[r]?.[champ]) || 0), 0), 0);
+  const vuesDe = (p) => ['youtube', 'facebook', 'instagram'].reduce((u, r) => u + (Number(p[r]?.vues) || 0), 0);
+  const meilleure = pubs.reduce((m, x) => (!m || vuesDe(x[1]) > vuesDe(m[1]) ? x : m), null)?.[0];
+  const libelle = chaineStats === 'tech' ? libelleCle : (c) => `${dateFr(c.slice(0, 10))}${c.length > 10 ? ` · ${{midi: 'Midi', soir: 'Soir', carte: 'Carte du jour'}[c.slice(11)] ?? c.slice(11)}` : ''}`;
+  const ligne = (r, nom, st, lien) => {
+    if (!st && !lien) return null;
+    const bouts = [];
+    if (st?.vues !== undefined) bouts.push(`👁 ${nb(st.vues)} vues`);
+    if (st?.jaime !== undefined) bouts.push(`❤ ${nb(st.jaime)}`);
+    if (st?.commentaires !== undefined) bouts.push(`💬 ${nb(st.commentaires)}`);
+    if (st?.partages !== undefined) bouts.push(`↗ ${nb(st.partages)} partages`);
+    if (st?.enregistrements !== undefined) bouts.push(`🔖 ${nb(st.enregistrements)}`);
+    return h('div', {class: 'stat-ligne'}, lien ? h('a', {href: lien, target: '_blank', rel: 'noopener'}, nom) : h('b', {}, nom),
+      bouts.length ? bouts.map((b) => h('span', {}, b)) : h('span', {class: 'petit'}, 'pas encore de chiffres'));
+  };
+  const listePubs = pubs.map(([cle, p]) => h('section', {class: `bloc stat-pub${cle === meilleure && vuesDe(p) ? ' meilleure' : ''}`},
+    h('h4', {}, `${cle === meilleure && vuesDe(p) ? '🏆 ' : ''}${p.titre ?? cle}`),
+    h('p', {class: 'petit', style: {margin: '0 0 4px'}}, `${libelle(cle)}${p.format === 'image' ? ' · image' : ''}`),
+    ligne('youtube', '▶ YouTube', p.youtube, p.liens?.youtube),
+    ligne('facebook', 'f Facebook', p.facebook, p.liens?.facebook),
+    ligne('instagram', '◎ Instagram', p.instagram, p.liens?.instagram)));
+
+  const manque = (s.manquant ?? []).some((m) => /read_insights|Instagram/i.test(m));
+  vider(main, choix,
+    h('p', {class: 'petit'}, `Chiffres ${depuis(s.maj)} · mis à jour tout seul toutes les 3 h`),
+    pages,
+    h('section', {class: 'bloc'}, h('h3', {}, `Tes ${pubs.length} dernières publications, tous réseaux`),
+      h('div', {class: 'totaux'},
+        h('span', {}, h('b', {}, nb(somme('vues'))), ' vues'),
+        h('span', {}, h('b', {}, nb(somme('jaime'))), ' j’aime'),
+        h('span', {}, h('b', {}, nb(somme('commentaires'))), ' commentaires'),
+        h('span', {}, h('b', {}, nb(somme('partages'))), ' partages')),
+      manque ? h('p', {class: 'petit'}, 'Les vues et partages de Facebook et Instagram ne sont pas encore comptés : il faut une autorisation de plus chez Meta. Pour l’instant ces totaux viennent surtout de YouTube.') : null,
+      actualiser),
+    zoneSuivi,
+    listePubs);
+};
+
 const vueReglages = () => {
   const champ = (cle, libelle, type = 'text') => {
     const el = h('input', {type, value: cfg[cle] ?? '', autocomplete: 'off', spellcheck: false});
@@ -804,7 +890,7 @@ const vueReglages = () => {
     h('section', {class: 'bloc'},
       h('h3', {}, '📲 Installer l\'app'),
       boutonInstaller ?? h('p', {class: 'petit'}, 'Android / Chrome : menu ⋮ → « Installer l\'application ». iPhone : bouton Partager → « Sur l\'écran d\'accueil ».')),
-    h('p', {class: 'petit centre'}, 'Studio · version 3.6'));
+    h('p', {class: 'petit centre'}, 'Studio · version 3.7'));
 };
 
 // ---------- Installation (PWA) ----------
