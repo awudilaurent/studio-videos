@@ -94,6 +94,9 @@ const medias = (fichiers) => {
   return (fichiers ?? []).filter((f) => f.name.endsWith('.mp4') || (f.name.endsWith('.jpg') && !noms.has(f.name.replace(/\.jpg$/, '.mp4'))));
 };
 const sansExt = (nom) => nom.replace(/\.(mp4|jpg)$/, '');
+// Éditions mises en pause dans config.json du dépôt (« pause »), par ex. pour économiser les minutes GitHub
+const pauseDe = async (depot) => (await gh.lireJson(depot, 'config.json').catch(() => null))?.data?.pause ?? [];
+const MOT_PAUSE = 'En pause pour rester dans les minutes gratuites de GitHub. Elle ne se fait plus toute seule.';
 
 // ====================================================================================
 // TECH EN 60
@@ -117,6 +120,7 @@ const vueTech = async () => {
   const D = cfg.depotTech;
   const date = dateTech;
   const scripts = await Promise.all(EDITIONS.map((e) => gh.lireJson(D, `data/${cleDe(date, e.id)}.json`).catch(() => null)));
+  const pause = await pauseDe(D);
   // Édition affichée : celle que tu as choisie, sinon la première qui attend ta validation, sinon celle de l'heure
   const h0 = new Date().getUTCHours();
   const parHeure = date !== aujourdhui() ? 'matin' : h0 < 9 ? 'matin' : h0 < 11 ? 'choc' : h0 < 16 ? 'midi' : 'soir';
@@ -199,6 +203,11 @@ const vueTech = async () => {
       h('h3', {}, `⏸ Pas de vidéo « ${ed.nom} » aujourd’hui`),
       h('p', {}, `Pas assez d’infos nouvelles (${script.data.raison}). Rien à valider.`),
       date === aujourdhui() && !occupe ? h('button', {onclick: (e) => lancer(e.currentTarget, 'brouillon.yml', {edition: ed.id, refaire: 'true'})}, '↻ Réessayer quand même') : null));
+  } else if (!script && pause.includes(ed.id)) {
+    vider(zoneJour, h('section', {class: 'bloc'},
+      h('h3', {}, `⏸ ${ed.onglet} · ${ed.nom}`),
+      h('p', {}, MOT_PAUSE),
+      date === aujourdhui() && !occupe ? h('button', {onclick: (e) => lancer(e.currentTarget, 'brouillon.yml', {edition: ed.id})}, '▶ La faire quand même') : null));
   } else if (!script) {
     // Pas encore de script : il se prépare tout seul
     const bouton = h('button', {class: 'principal large', onclick: (e) => lancer(e.currentTarget, 'brouillon.yml', {edition: ed.id})}, '▶ Préparer la vidéo maintenant');
@@ -697,7 +706,8 @@ const vueVerset = async () => {
       toast(`C’est parti : il sera en ligne à ${ed.enLigne} h (ou tout de suite si l’heure est passée).`, 'ok');
     } catch (e) { toast(e.message, 'erreur'); b.disabled = false; }
   };
-  const boutonsEditions = EDITIONS_V.map((ed) => h('button', {onclick: (e) => lancerEdition(e.currentTarget, ed)}, '▶ Préparer maintenant'));
+  const pauseV = await pauseDe(V);
+  const boutonsEditions = EDITIONS_V.map((ed) => h('button', {onclick: (e) => lancerEdition(e.currentTarget, ed)}, pauseV.includes(ed.id) ? '▶ La faire quand même' : '▶ Préparer maintenant'));
   const sectionEditions = h('section', {class: 'bloc'},
     h('h3', {}, '🕊 Midi et soir'),
     EDITIONS_V.map((ed, k) => {
@@ -705,11 +715,11 @@ const vueVerset = async () => {
       return h('div', {class: 'partie'},
         h('div', {class: 'etiquette'}, ed.titre),
         h('p', {class: 'petit'}, `${ed.detail}. En ligne à ${ed.enLigne} h.`),
-        f ? zonesEditions[k] : h('div', {}, h('p', {class: 'petit'}, `Pas encore prêt : il se prépare tout seul vers ${ed.prepa} h.`), quotidienEnCours ? null : boutonsEditions[k]));
+        f ? zonesEditions[k] : h('div', {}, h('p', {class: 'petit'}, pauseV.includes(ed.id) ? `⏸ ${MOT_PAUSE}` : `Pas encore prêt : il se prépare tout seul vers ${ed.prepa} h.`), quotidienEnCours ? null : boutonsEditions[k]));
     }));
   // Secours : l'heure de mise en ligne est passée et rien n'est prêt → l'app lance la fabrication (une fois toutes les 30 min au plus)
   const editionEnRetard = !lancerSeule && !quotidienEnCours
-    ? EDITIONS_V.findIndex((ed) => (!ed.jours || ed.jours.includes(new Date().getUTCDay())) && h0 >= ed.enLigne && h0 < ed.enLigne + 4 && !tous.some((x) => sansExt(x.name) === `${jour}-${ed.id}`)
+    ? EDITIONS_V.findIndex((ed) => !pauseV.includes(ed.id) && (!ed.jours || ed.jours.includes(new Date().getUTCDay())) && h0 >= ed.enLigne && h0 < ed.enLigne + 4 && !tous.some((x) => sansExt(x.name) === `${jour}-${ed.id}`)
       && Date.now() - (local.lire(`studio.auto.verset.${jour}-${ed.id}`) ?? 0) > 30 * 60 * 1000)
     : -1;
 
@@ -895,7 +905,7 @@ const vueReglages = () => {
     h('section', {class: 'bloc'},
       h('h3', {}, '📲 Installer l\'app'),
       boutonInstaller ?? h('p', {class: 'petit'}, 'Android / Chrome : menu ⋮ → « Installer l\'application ». iPhone : bouton Partager → « Sur l\'écran d\'accueil ».')),
-    h('p', {class: 'petit centre'}, 'Studio · version 3.13'));
+    h('p', {class: 'petit centre'}, 'Studio · version 3.14'));
 };
 
 // ---------- Installation (PWA) ----------
