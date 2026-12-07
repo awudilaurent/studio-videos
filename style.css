@@ -192,3 +192,4 @@ button.tiktok { background: #111; color: #fff; border-color: #111; }
 .liste-voix li { padding: .6rem; border: 1px solid rgba(127,127,127,.3); border-radius: 10px; }
 .liste-voix audio, .enregistreur audio { width: 100%; margin-top: .4rem; }
 .enregistreur { display: grid; gap: .4rem; margin-top: .6rem; }
+.prompteur { font-size: 1.35rem; line-height: 1.55; font-weight: 600; padding: .8rem; border-radius: 10px; background: rgba(127,127,127,.12); }

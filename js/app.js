@@ -3,7 +3,7 @@ import {creerClient} from './github.js';
 import {dateFr, depuis, h, taille, toast, vider} from './dom.js';
 import {controles, dureeEstimee, editeur, modeleDepuisTitres, scriptFinal, versModele} from './editeur.js';
 import {bandeauNotifications, blocNotifications} from './notifications.js';
-import {vueVoix} from './voix.js';
+import {vueLecture, vueVoix} from './voix.js';
 
 // ---------- Réglages ----------
 const CLE_CONFIG = 'studio.config';
@@ -42,6 +42,7 @@ const afficher = async () => {
     else if (onglet === 'verset') await vueVerset();
     else if (onglet === 'stats') await vueStats();
     else if (onglet === 'voix') await vueVoix({gh, cfg, main, afficher, suivre});
+    else if (onglet.startsWith('lire-')) await vueLecture({gh, cfg, main, afficher, suivre, cle: onglet.slice(5)});
     else vueReglages();
   } catch (e) {
     console.error(e);
@@ -598,7 +599,8 @@ const carteVideo = async (depot, fichier, prefixe = 'tech-en-60', titre = null) 
     lecteur.appendChild(h('button', {class: 'principal', onclick: (e) => charger(e.currentTarget)}, `${estImage ? '🖼 Afficher l’image' : '▶ Afficher la vidéo'} (${taille(fichier.size)})`)) && lecteur,
     meta.description ? h('div', {class: 'boutons'},
       h('button', {class: 'mini', onclick: () => copier(meta.titre ?? '')}, '📋 Copier le titre'),
-      h('button', {class: 'mini', onclick: () => copier(meta.description)}, '📋 Copier la description')) : null);
+      h('button', {class: 'mini', onclick: () => copier(meta.description)}, '📋 Copier la description')) : null,
+    depot === cfg.depotTech && !estImage ? h('div', {class: 'boutons'}, h('a', {href: `#lire-${date}`, class: 'bouton'}, '🎙 Refaire avec ma voix')) : null);
 };
 
 const listeVideos = (videos, surChoix = (d) => { dateTech = d.slice(0, 10); editionTech = editionDeCle(d).id; afficher(); }, libelle = libelleCle) => {
@@ -893,7 +895,7 @@ const vueReglages = () => {
     h('section', {class: 'bloc'},
       h('h3', {}, '📲 Installer l\'app'),
       boutonInstaller ?? h('p', {class: 'petit'}, 'Android / Chrome : menu ⋮ → « Installer l\'application ». iPhone : bouton Partager → « Sur l\'écran d\'accueil ».')),
-    h('p', {class: 'petit centre'}, 'Studio · version 3.12'));
+    h('p', {class: 'petit centre'}, 'Studio · version 3.13'));
 };
 
 // ---------- Installation (PWA) ----------

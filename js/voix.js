@@ -215,3 +215,149 @@ export const vueVoix = async ({gh, cfg, main, afficher, suivre}) => {
     blocSorte('fins', '⏹ Fins de vidéo', 'Dit à la toute fin de la vidéo.'),
     blocEssai, zoneSuivi);
 };
+
+// ====================================================================================
+// 🎙 REFAIRE UNE VIDÉO AVEC TA VOIX : tu lis le script partie par partie, tes lectures remplacent la voix de synthèse.
+// Les parties que tu ne lis pas gardent la voix habituelle. La vidéo obtenue est un essai (jamais publiée).
+// ====================================================================================
+
+// Enregistreur réutilisable : 🔴 Enregistrer → ⏹ Arrêter → écoute → ✔ Garder
+const micro = ({dureeMax = 90, garder}) => {
+  const zone = h('div');
+  const etat = h('p', {class: 'petit'});
+  let rec = null, morceaux = [], minuterie = null, flux = null;
+  const arreterFlux = () => { flux?.getTracks().forEach((t) => t.stop()); flux = null; clearTimeout(minuterie); };
+  const bouton = h('button', {class: 'principal', onclick: async () => {
+    if (rec?.state === 'recording') { rec.stop(); return; }
+    try {
+      flux = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: true, noiseSuppression: true, autoGainControl: true}});
+    } catch { toast('Micro refusé : autorise le micro pour cette app dans le navigateur.', 'erreur'); return; }
+    const {type, ext} = formatMicro();
+    rec = new MediaRecorder(flux, type ? {mimeType: type} : undefined);
+    morceaux = [];
+    rec.ondataavailable = (e) => { if (e.data.size) morceaux.push(e.data); };
+    rec.onstop = () => {
+      arreterFlux();
+      bouton.textContent = '🔴 Recommencer';
+      const blob = new Blob(morceaux, {type: rec.mimeType || type || 'audio/webm'});
+      etat.textContent = 'Écoute-toi. Si ça te plaît, garde-le.';
+      const ok = h('button', {class: 'principal', onclick: async () => {
+        ok.disabled = true; ok.textContent = '⏳ Envoi…';
+        try { await garder(blob, ext); } catch (err) { toast(err.message, 'erreur'); ok.disabled = false; ok.textContent = '✔ Garder'; }
+      }}, '✔ Garder');
+      vider(zone, h('audio', {controls: true, src: URL.createObjectURL(blob)}), h('div', {class: 'boutons'}, ok));
+    };
+    rec.start();
+    bouton.textContent = '⏹ Arrêter';
+    etat.textContent = `🔴 Enregistrement… lis calmement (${dureeMax} s maximum).`;
+    vider(zone);
+    minuterie = setTimeout(() => rec?.state === 'recording' && rec.stop(), dureeMax * 1000);
+  }}, '🔴 Enregistrer');
+  return h('div', {class: 'enregistreur'}, h('div', {class: 'boutons'}, bouton), etat, zone);
+};
+
+export const vueLecture = async ({gh, cfg, main, afficher, suivre, cle}) => {
+  vider(main, h('p', {class: 'chargement'}, 'Chargement…'));
+  const depot = cfg.depotTech;
+  const racine = `/repos/${cfg.proprietaire}/${depot}`;
+  const chemin = (p) => p.split('/').map(encodeURIComponent).join('/');
+  const dossier = `perso/lecture/${cle}`;
+  const INDEX_LECTURE = `${dossier}/index.json`;
+  const retour = h('a', {href: '#tech', class: 'bouton'}, '← Retour');
+
+  const script = (await gh.lireJson(depot, `data/${cle}.json`))?.data;
+  if (!script) { vider(main, h('section', {class: 'bloc'}, h('h3', {}, 'Script introuvable'), h('p', {}, cle), retour)); return; }
+  const parties = (script.scenes ?? []).map((s, i) => ({n: String(i + 1), titre: s.titre, texte: s.voix?.trim()})).filter((x) => x.texte);
+  const lireIndex = async () => (await gh.lireJson(depot, INDEX_LECTURE, BRANCHE).catch(() => null)) ?? {data: {parties: {}}, sha: null};
+  const {data: index} = await lireIndex();
+  index.parties ??= {};
+  const essai = (await gh.lireJson(depot, `essai-lecture-${cle}.json`, 'essai').catch(() => null))?.data;
+  const zoneSuivi = h('div');
+
+  const assurerBranche = async () => {
+    try { await gh.api(`${racine}/git/ref/heads/${BRANCHE}`); } catch (e) {
+      if (e.statut !== 404) throw e;
+      const base = await gh.api(`${racine}/git/ref/heads/main`);
+      await gh.api(`${racine}/git/refs`, {methode: 'POST', corps: {ref: `refs/heads/${BRANCHE}`, sha: base.object.sha}});
+    }
+  };
+  const ecrireIndex = (data, sha, message) => gh.api(`${racine}/contents/${chemin(INDEX_LECTURE)}`, {methode: 'PUT',
+    corps: {message, branch: BRANCHE, content: btoa(unescape(encodeURIComponent(`${JSON.stringify(data, null, 2)}\n`))), ...(sha ? {sha} : {})}});
+  const supprimerFichier = async (fichier) => {
+    const f = await gh.api(`${racine}/contents/${chemin(`${dossier}/${fichier}`)}?ref=${BRANCHE}`).catch(() => null);
+    if (f?.sha) await gh.api(`${racine}/contents/${chemin(`${dossier}/${fichier}`)}`, {methode: 'DELETE', corps: {message: `Lecture : ${fichier} remplacé`, sha: f.sha, branch: BRANCHE}});
+  };
+
+  const blocPartie = (p, k) => {
+    const deja = index.parties[p.n];
+    const ecoute = h('div');
+    return h('section', {class: 'bloc'},
+      h('h3', {}, `${deja ? '✅' : '▫️'} Partie ${k + 1} / ${parties.length}`),
+      p.titre ? h('p', {class: 'petit'}, p.titre) : null,
+      h('p', {class: 'prompteur'}, p.texte),
+      deja ? h('div', {class: 'boutons'},
+        h('button', {onclick: async (e) => {
+          e.target.disabled = true;
+          try { vider(ecoute, h('audio', {controls: true, autoplay: true, src: URL.createObjectURL(await gh.blob(depot, `${dossier}/${deja}`, BRANCHE))})); } catch (err) { toast(err.message, 'erreur'); }
+          e.target.disabled = false;
+        }}, '▶ Écouter ma lecture'),
+        h('button', {class: 'discret', onclick: async (e) => {
+          if (!confirm('Retirer ta lecture de cette partie ? (la voix habituelle reviendra)')) return;
+          e.target.disabled = true;
+          try {
+            const {data, sha} = await lireIndex();
+            delete data.parties[p.n];
+            await ecrireIndex(data, sha, `Lecture ${cle} : partie ${p.n} retirée`);
+            await supprimerFichier(deja);
+            afficher();
+          } catch (err) { toast(err.message, 'erreur'); e.target.disabled = false; }
+        }}, '🗑 Retirer')) : null,
+      ecoute,
+      micro({dureeMax: 90, garder: async (blob, ext) => {
+        await assurerBranche();
+        const fichier = `partie-${p.n}-${Date.now()}.${ext}`;
+        await gh.api(`${racine}/contents/${chemin(`${dossier}/${fichier}`)}`, {methode: 'PUT',
+          corps: {message: `Lecture ${cle} : partie ${p.n}`, branch: BRANCHE, content: await enBase64(blob)}});
+        const {data, sha} = await lireIndex();
+        data.parties ??= {};
+        const ancien = data.parties[p.n];
+        data.parties[p.n] = fichier;
+        await ecrireIndex(data, sha, `Lecture ${cle} : partie ${p.n} enregistrée`);
+        if (ancien) await supprimerFichier(ancien).catch(() => {});
+        toast(`Partie ${k + 1} gardée ✔`, 'ok');
+        afficher();
+      }}));
+  };
+
+  const nbLues = parties.filter((p) => index.parties[p.n]).length;
+  const lecteurEssai = h('div');
+  const fabriquer = h('section', {class: 'bloc'},
+    h('h3', {}, '🎬 Fabriquer la vidéo avec ma voix'),
+    h('p', {class: 'petit'}, `${nbLues} partie(s) lue(s) sur ${parties.length}. Les parties non lues gardent la voix habituelle. La vidéo est un essai : elle n’est publiée nulle part (environ 5 minutes).`),
+    h('div', {class: 'boutons'},
+      h('button', {class: 'principal', disabled: !nbLues, onclick: async (e) => {
+        e.target.disabled = true;
+        const t = Date.now();
+        try {
+          await gh.lancer(depot, 'essai-voix.yml', {ma_voix: 'false', gemini: 'false', photos: 'false', lecture: cle});
+          suivre({depot, workflow: 'essai-voix.yml', filtre: () => true, depuisT: t, zone: zoneSuivi, titre: '🎙 Vidéo avec ta voix', auFini: () => afficher()});
+        } catch (err) { toast(err.message, 'erreur'); e.target.disabled = false; }
+      }}, nbLues ? '🎬 Fabriquer avec ma voix' : 'Lis au moins une partie'),
+      essai ? h('button', {onclick: async (e) => {
+        e.target.disabled = true; e.target.textContent = '⏳ Téléchargement…';
+        try {
+          const blob = await gh.blob(depot, `essai-lecture-${cle}.mp4`, 'essai');
+          vider(lecteurEssai, h('video', {controls: true, autoplay: true, playsInline: true, src: URL.createObjectURL(new Blob([blob], {type: 'video/mp4'})), style: {width: '100%', maxWidth: '360px'}}));
+          e.target.remove();
+        } catch (err) { toast(err.message, 'erreur'); e.target.disabled = false; e.target.textContent = '▶ Voir la vidéo avec ma voix'; }
+      }}, '▶ Voir la vidéo avec ma voix') : null),
+    essai ? h('p', {class: 'petit'}, `Dernière fabrication : ${dateFr(essai.quand, true)}.`) : null,
+    lecteurEssai,
+    h('p', {class: 'petit'}, 'Si elle te plaît, dis-le-moi : j’ajouterai la publication de cette version.'));
+
+  vider(main, retour,
+    h('section', {class: 'bloc'}, h('h3', {}, '🎙 Refaire avec ma voix'),
+      h('p', {}, `${script.titre ?? cle}`),
+      h('p', {class: 'petit'}, 'Lis chaque partie à voix haute, à ton rythme. Endroit calme, téléphone à 20 cm. Tu peux ne lire qu’une partie : le reste garde la voix habituelle.')),
+    parties.map(blocPartie), fabriquer, zoneSuivi);
+};
