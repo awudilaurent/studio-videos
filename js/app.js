@@ -893,7 +893,7 @@ const vueReglages = () => {
     h('section', {class: 'bloc'},
       h('h3', {}, '📲 Installer l\'app'),
       boutonInstaller ?? h('p', {class: 'petit'}, 'Android / Chrome : menu ⋮ → « Installer l\'application ». iPhone : bouton Partager → « Sur l\'écran d\'accueil ».')),
-    h('p', {class: 'petit centre'}, 'Studio · version 3.10'));
+    h('p', {class: 'petit centre'}, 'Studio · version 3.11'));
 };
 
 // ---------- Installation (PWA) ----------

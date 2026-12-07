@@ -70,7 +70,10 @@ export const vueVoix = async ({gh, cfg, main, afficher, suivre}) => {
 
   const index = (await lireIndex()).data;
   index.debuts ??= []; index.fins ??= [];
-  const essai = (await gh.lireJson(depot, 'essai-voix.json', 'essai').catch(() => null))?.data;
+  // Essais déjà faits (un par sorte : ma voix, Gemini, les deux) dans la branche « essai »
+  const videosEssai = ((await gh.liste(depot, '', 'essai').catch(() => null)) ?? []).filter((f) => /^essai-.+\.mp4$/.test(f.name));
+  const essais = await Promise.all(videosEssai.map(async (f) => ({fichier: f.name, ...((await gh.lireJson(depot, f.name.replace(/\.mp4$/, '.json'), 'essai').catch(() => null))?.data ?? {})})));
+  essais.sort((a, b) => String(b.quand).localeCompare(String(a.quand)));
   const zoneSuivi = h('div');
 
   const choix = h('div', {class: 'onglets-editions'}, [['tech', '📰 Tech en 60'], ['verset', '📖 Verset du jour']].map(([id, nom]) =>
@@ -164,7 +167,6 @@ export const vueVoix = async ({gh, cfg, main, afficher, suivre}) => {
     enregistreur(sorte));
 
   // ---------- Vidéos d'essai (jamais publiées) ----------
-  const lecteurEssai = h('div');
   const pret = index.debuts.length || index.fins.length;
   const lancerEssai = async (e, maVoix, gemini) => {
     e.target.disabled = true;
@@ -175,7 +177,22 @@ export const vueVoix = async ({gh, cfg, main, afficher, suivre}) => {
         titre: `🎬 Vidéo d’essai : ${[gemini ? 'voix Gemini' : 'voix habituelle', maVoix ? 'ta voix' : null].filter(Boolean).join(' + ')}`, auFini: () => afficher()});
     } catch (err) { toast(err.message, 'erreur'); e.target.disabled = false; }
   };
-  const genre = essai ? [essai.gemini ? 'voix Gemini' : 'voix habituelle', essai.maVoix !== false ? 'ta voix' : null].filter(Boolean).join(' + ') : '';
+  const NOMS = {'ma-voix': 'Ta voix + voix habituelle', gemini: 'Voix Gemini', 'les-deux': 'Ta voix + voix Gemini', habituelle: 'Voix habituelle'};
+  const nomEssai = (e) => NOMS[e.sorte] ?? [e.gemini ? 'Voix Gemini' : 'Voix habituelle', e.maVoix !== false ? 'ta voix' : null].filter(Boolean).join(' + ');
+  const carteEssai = (e) => {
+    const lecteur = h('div');
+    return h('li', {},
+      h('div', {}, h('strong', {}, nomEssai(e)), h('span', {class: 'petit'}, ` · ${dateFr(e.quand, true)} (${e.script ?? ''})`)),
+      h('div', {class: 'boutons'}, h('button', {onclick: async (ev) => {
+        ev.target.disabled = true; ev.target.textContent = '⏳ Téléchargement…';
+        try {
+          const blob = await gh.blob(depot, e.fichier, 'essai');
+          vider(lecteur, h('video', {controls: true, autoplay: true, playsInline: true, src: URL.createObjectURL(new Blob([blob], {type: 'video/mp4'})), style: {width: '100%', maxWidth: '360px'}}));
+          ev.target.remove();
+        } catch (err) { toast(err.message, 'erreur'); ev.target.disabled = false; ev.target.textContent = '▶ Voir'; }
+      }}, '▶ Voir')),
+      lecteur);
+  };
   const blocEssai = h('section', {class: 'bloc'},
     h('h3', {}, '🎬 Vidéos d’essai'),
     h('p', {class: 'petit'}, 'Chaque essai fabrique une vidéo qui n’est publiée nulle part : elle reste ici pour que tu la regardes (environ 5 minutes). Tes vidéos habituelles ne changent pas.'),
@@ -183,16 +200,7 @@ export const vueVoix = async ({gh, cfg, main, afficher, suivre}) => {
       h('button', {class: 'principal', disabled: !pret, onclick: (e) => lancerEssai(e, true, false)}, pret ? '🎙 Essai avec ma voix' : '🎙 Ma voix : enregistre d’abord'),
       h('button', {onclick: (e) => lancerEssai(e, false, true)}, '🗣 Essai voix Gemini'),
       pret ? h('button', {onclick: (e) => lancerEssai(e, true, true)}, '🎙+🗣 Les deux') : null),
-    essai ? h('div', {class: 'boutons'}, h('button', {onclick: async (e) => {
-      e.target.disabled = true; e.target.textContent = '⏳ Téléchargement…';
-      try {
-        const blob = await gh.blob(depot, 'essai-voix.mp4', 'essai');
-        vider(lecteurEssai, h('video', {controls: true, autoplay: true, playsInline: true, src: URL.createObjectURL(new Blob([blob], {type: 'video/mp4'})), style: {width: '100%', maxWidth: '360px'}}));
-        e.target.remove();
-      } catch (err) { toast(err.message, 'erreur'); e.target.disabled = false; e.target.textContent = '▶ Voir le dernier essai'; }
-    }}, '▶ Voir le dernier essai')) : null,
-    essai ? h('p', {class: 'petit'}, `Dernier essai : ${genre}, ${dateFr(essai.quand, true)} (${essai.script}).`) : null,
-    lecteurEssai,
+    essais.length ? h('ul', {class: 'liste-voix'}, essais.map(carteEssai)) : h('p', {class: 'petit'}, 'Aucun essai pour l’instant.'),
     h('p', {class: 'petit'}, 'Quand un résultat te plaît, dis-le-moi : je le mettrai dans les vraies vidéos.'));
 
   vider(main, choix,
