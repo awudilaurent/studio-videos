@@ -168,17 +168,20 @@ export const vueVoix = async ({gh, cfg, main, afficher, suivre}) => {
 
   // ---------- Vidéos d'essai (jamais publiées) ----------
   const pret = index.debuts.length || index.fins.length;
-  const lancerEssai = async (e, maVoix, gemini) => {
+  const lancerEssai = async (e, maVoix, gemini, photos = false) => {
     e.target.disabled = true;
     const t = Date.now();
     try {
-      await gh.lancer(depot, 'essai-voix.yml', {ma_voix: String(maVoix), gemini: String(gemini)});
+      await gh.lancer(depot, 'essai-voix.yml', {ma_voix: String(maVoix), gemini: String(gemini), photos: String(photos)});
       suivre({depot, workflow: 'essai-voix.yml', filtre: () => true, depuisT: t, zone: zoneSuivi,
-        titre: `🎬 Vidéo d’essai : ${[gemini ? 'voix Gemini' : 'voix habituelle', maVoix ? 'ta voix' : null].filter(Boolean).join(' + ')}`, auFini: () => afficher()});
+        titre: `🎬 Vidéo d’essai : ${[gemini ? 'voix Gemini' : 'voix habituelle', maVoix ? 'ta voix' : null, photos ? 'vraies photos' : null].filter(Boolean).join(' + ')}`, auFini: () => afficher()});
     } catch (err) { toast(err.message, 'erreur'); e.target.disabled = false; }
   };
-  const NOMS = {'ma-voix': 'Ta voix + voix habituelle', gemini: 'Voix Gemini', 'les-deux': 'Ta voix + voix Gemini', habituelle: 'Voix habituelle'};
-  const nomEssai = (e) => NOMS[e.sorte] ?? [e.gemini ? 'Voix Gemini' : 'Voix habituelle', e.maVoix !== false ? 'ta voix' : null].filter(Boolean).join(' + ');
+  const nomEssai = (e) => e.sorte ? [
+    /gemini|les-deux/.test(e.sorte) ? 'Voix Gemini' : 'Voix habituelle',
+    /ma-voix|les-deux/.test(e.sorte) ? 'ta voix' : null,
+    /photos/.test(e.sorte) ? 'vraies photos' : null,
+  ].filter(Boolean).join(' + ') : [e.gemini ? 'Voix Gemini' : 'Voix habituelle', e.maVoix !== false ? 'ta voix' : null].filter(Boolean).join(' + ');
   const carteEssai = (e) => {
     const lecteur = h('div');
     return h('li', {},
@@ -199,7 +202,8 @@ export const vueVoix = async ({gh, cfg, main, afficher, suivre}) => {
     h('div', {class: 'boutons', style: {flexWrap: 'wrap'}},
       h('button', {class: 'principal', disabled: !pret, onclick: (e) => lancerEssai(e, true, false)}, pret ? '🎙 Essai avec ma voix' : '🎙 Ma voix : enregistre d’abord'),
       h('button', {onclick: (e) => lancerEssai(e, false, true)}, '🗣 Essai voix Gemini'),
-      pret ? h('button', {onclick: (e) => lancerEssai(e, true, true)}, '🎙+🗣 Les deux') : null),
+      pret ? h('button', {onclick: (e) => lancerEssai(e, true, true)}, '🎙+🗣 Les deux') : null,
+      h('button', {onclick: (e) => lancerEssai(e, false, false, true)}, '📷 Essai vraies photos')),
     essais.length ? h('ul', {class: 'liste-voix'}, essais.map(carteEssai)) : h('p', {class: 'petit'}, 'Aucun essai pour l’instant.'),
     h('p', {class: 'petit'}, 'Quand un résultat te plaît, dis-le-moi : je le mettrai dans les vraies vidéos.'));
 
