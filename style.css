@@ -193,3 +193,4 @@ button.tiktok { background: #111; color: #fff; border-color: #111; }
 .liste-voix audio, .enregistreur audio { width: 100%; margin-top: .4rem; }
 .enregistreur { display: grid; gap: .4rem; margin-top: .6rem; }
 .prompteur { font-size: 1.35rem; line-height: 1.55; font-weight: 600; padding: .8rem; border-radius: 10px; background: rgba(127,127,127,.12); }
+.bouton-pause { margin-left: .4rem; vertical-align: middle; }

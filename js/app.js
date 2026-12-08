@@ -96,7 +96,23 @@ const medias = (fichiers) => {
 const sansExt = (nom) => nom.replace(/\.(mp4|jpg)$/, '');
 // Éditions mises en pause dans config.json du dépôt (« pause »), par ex. pour économiser les minutes GitHub
 const pauseDe = async (depot) => (await gh.lireJson(depot, 'config.json').catch(() => null))?.data?.pause ?? [];
-const MOT_PAUSE = 'En pause pour rester dans les minutes gratuites de GitHub. Elle ne se fait plus toute seule.';
+const MOT_PAUSE = 'En pause : elle ne se fait plus toute seule (ni par GitHub, ni par le réveil). Appuie sur « Reprendre » pour la relancer chaque jour.';
+// Bouton « ⏸ Mettre en pause » / « ▶ Reprendre » : modifie la liste « pause » de config.json dans le dépôt
+const boutonPause = (depot, id, nom, enPause) => h('button', {class: 'mini bouton-pause', onclick: async (e) => {
+  const b = e.currentTarget;
+  if (!enPause && !confirm(`Mettre « ${nom} » en pause ?
+
+Elle ne se fera plus toute seule. Tu pourras la reprendre ici quand tu veux.`)) return;
+  b.disabled = true;
+  try {
+    const c = await gh.lireJson(depot, 'config.json');
+    const liste = c.data.pause ?? [];
+    const pause = enPause ? liste.filter((x) => x !== id) : [...new Set([...liste, id])];
+    await gh.ecrireJson(depot, 'config.json', {...c.data, pause}, c.sha, `${enPause ? 'Reprise' : 'Pause'} : ${nom} (depuis le Studio)`);
+    toast(enPause ? `« ${nom} » reprend : elle se fera de nouveau toute seule.` : `« ${nom} » est en pause.`, 'ok');
+    afficher();
+  } catch (err) { toast(err.message, 'erreur'); b.disabled = false; }
+}}, enPause ? '▶ Reprendre' : '⏸ Mettre en pause');
 
 // ====================================================================================
 // TECH EN 60
@@ -138,9 +154,9 @@ const vueTech = async () => {
   const video = medias(videos).find((f) => sansExt(f.name) === cle);
   const meta = video ? (await gh.lireJson(D, `${cle}.json`, 'videos').catch(() => null))?.data ?? {} : {};
   const carte = video ? await carteVideo(D, video) : null;
-  const pastille = (sc) => (!sc ? '' : sc.data.statut === 'valide' ? ' ✅' : sc.data.statut === 'sans_edition' ? ' ⏸' : sc.data.statut === 'a_valider' ? ' 🟠' : '');
+  const pastille = (sc, id) => (!sc ? (pause.includes(id) ? ' ⏸' : '') : sc.data.statut === 'valide' ? ' ✅' : sc.data.statut === 'sans_edition' ? ' ⏸' : sc.data.statut === 'a_valider' ? ' 🟠' : '');
   const ongletsEditions = h('div', {class: 'onglets-editions'}, EDITIONS.map((e, i) =>
-    h('button', {class: e.id === ed.id ? 'actif' : '', onclick: () => { editionTech = e.id; afficher(); }}, `${e.onglet}${pastille(scripts[i])}`)));
+    h('button', {class: e.id === ed.id ? 'actif' : '', onclick: () => { editionTech = e.id; afficher(); }}, `${e.onglet}${pastille(scripts[i], e.id)}`)));
 
   const zoneEtat = h('div');
   const zoneJour = h('div');
@@ -151,7 +167,7 @@ const vueTech = async () => {
       h('span', {class: 'jour'}, dateFr(date)),
       h('button', {class: 'mini', title: 'Actualiser', onclick: afficher}, '↻')),
     ongletsEditions,
-    h('p', {class: 'petit centre format-edition'}, `${ed.nom} · ${ed.format}`),
+    h('p', {class: 'petit centre format-edition'}, `${pause.includes(ed.id) ? '⏸ En pause · ' : ''}${ed.nom} · ${ed.format} `, boutonPause(D, ed.id, ed.nom, pause.includes(ed.id))),
     bandeauNotifications(gh, cfg),
     zoneEtat, zoneJour, zoneAvance,
     h('section', {class: 'bloc'}, h('h3', {}, '🗂 Vidéos des 7 derniers jours'), listeVideos(videos)));
@@ -207,7 +223,7 @@ const vueTech = async () => {
     vider(zoneJour, h('section', {class: 'bloc'},
       h('h3', {}, `⏸ ${ed.onglet} · ${ed.nom}`),
       h('p', {}, MOT_PAUSE),
-      date === aujourdhui() && !occupe ? h('button', {onclick: (e) => lancer(e.currentTarget, 'brouillon.yml', {edition: ed.id})}, '▶ La faire quand même') : null));
+      date === aujourdhui() && !occupe ? h('button', {onclick: (e) => lancer(e.currentTarget, 'brouillon.yml', {edition: ed.id, malgre_pause: 'true'})}, '▶ La faire quand même (une fois)') : null));
   } else if (!script) {
     // Pas encore de script : il se prépare tout seul
     const bouton = h('button', {class: 'principal large', onclick: (e) => lancer(e.currentTarget, 'brouillon.yml', {edition: ed.id})}, '▶ Préparer la vidéo maintenant');
@@ -700,20 +716,20 @@ const vueVerset = async () => {
   const lancerEdition = async (b, ed) => {
     b.disabled = true;
     try {
-      await gh.lancer(V, cfg.workflowVerset, {bonus: 'false', edition: ed.id});
+      await gh.lancer(V, cfg.workflowVerset, {bonus: 'false', edition: ed.id, ...(pauseV.includes(ed.id) ? {malgre_pause: 'true'} : {})});
       suivre({depot: V, workflow: cfg.workflowVerset, filtre: (r) => !estBonus(r), depuisT: Date.now(), zone: zoneSuivi,
         titre: `${ed.titre} se prépare (2 à 4 min)`, auFini: afficher});
       toast(`C’est parti : il sera en ligne à ${ed.enLigne} h (ou tout de suite si l’heure est passée).`, 'ok');
     } catch (e) { toast(e.message, 'erreur'); b.disabled = false; }
   };
   const pauseV = await pauseDe(V);
-  const boutonsEditions = EDITIONS_V.map((ed) => h('button', {onclick: (e) => lancerEdition(e.currentTarget, ed)}, pauseV.includes(ed.id) ? '▶ La faire quand même' : '▶ Préparer maintenant'));
+  const boutonsEditions = EDITIONS_V.map((ed) => h('button', {onclick: (e) => lancerEdition(e.currentTarget, ed)}, pauseV.includes(ed.id) ? '▶ La faire quand même (une fois)' : '▶ Préparer maintenant'));
   const sectionEditions = h('section', {class: 'bloc'},
     h('h3', {}, '🕊 Midi et soir'),
     EDITIONS_V.map((ed, k) => {
       const f = tous.find((x) => sansExt(x.name) === `${jour}-${ed.id}`);
       return h('div', {class: 'partie'},
-        h('div', {class: 'etiquette'}, ed.titre),
+        h('div', {class: 'etiquette'}, `${pauseV.includes(ed.id) ? '⏸ ' : ''}${ed.titre} `, boutonPause(V, ed.id, ed.titre.replace(/^S+s/, ''), pauseV.includes(ed.id))),
         h('p', {class: 'petit'}, `${ed.detail}. En ligne à ${ed.enLigne} h.`),
         f ? zonesEditions[k] : h('div', {}, h('p', {class: 'petit'}, pauseV.includes(ed.id) ? `⏸ ${MOT_PAUSE}` : `Pas encore prêt : il se prépare tout seul vers ${ed.prepa} h.`), quotidienEnCours ? null : boutonsEditions[k]));
     }));
@@ -905,7 +921,7 @@ const vueReglages = () => {
     h('section', {class: 'bloc'},
       h('h3', {}, '📲 Installer l\'app'),
       boutonInstaller ?? h('p', {class: 'petit'}, 'Android / Chrome : menu ⋮ → « Installer l\'application ». iPhone : bouton Partager → « Sur l\'écran d\'accueil ».')),
-    h('p', {class: 'petit centre'}, 'Studio · version 3.14'));
+    h('p', {class: 'petit centre'}, 'Studio · version 3.15'));
 };
 
 // ---------- Installation (PWA) ----------
