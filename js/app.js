@@ -601,8 +601,10 @@ const carteVideo = async (depot, fichier, prefixe = 'tech-en-60', titre = null) 
         local.ecrire(cleTikTok, Date.now());
         toast('Description copiée : dans TikTok, colle-la puis publie.', 'ok');
       };
+      const lecteurVideo = estImage ? null : h('video', {src: url, controls: true, playsInline: true, preload: 'metadata'});
+      if (lecteurVideo) zoneApercu.append(boutonsApercu(lecteurVideo));
       vider(lecteur,
-        estImage ? h('img', {src: url, alt: meta.titre ?? nom, style: {width: '100%', borderRadius: '12px'}}) : h('video', {src: url, controls: true, playsInline: true, preload: 'metadata'}),
+        estImage ? h('img', {src: url, alt: meta.titre ?? nom, style: {width: '100%', borderRadius: '12px'}}) : lecteurVideo,
         h('div', {class: 'boutons'},
           h('button', {class: 'principal tiktok', onclick: tiktok}, '🎵 Publier sur TikTok'),
           h('a', {href: url, download: nom, class: 'bouton'}, '⬇ Télécharger'),
@@ -613,6 +615,53 @@ const carteVideo = async (depot, fichier, prefixe = 'tech-en-60', titre = null) 
     } catch (e) { toast(e.message, 'erreur'); b.disabled = false; b.textContent = '▶ Réessayer'; }
   };
   const copier = (texte) => navigator.clipboard.writeText(texte).then(() => toast('Copié ✔', 'ok'));
+
+  // Aperçu (miniature YouTube, couverture Instagram) : l'image actuelle, et le choix d'une autre image de la vidéo
+  const zoneApercu = h('div', {class: 'apercu'});
+  const imageApercu = h('img', {class: 'apercu-image', alt: 'Aperçu actuel'});
+  const racineDepot = `/repos/${encodeURIComponent(cfg.proprietaire)}/${encodeURIComponent(depot)}`;
+  const montrerApercu = async () => {
+    try { imageApercu.src = URL.createObjectURL(await gh.blob(depot, `${date}.jpg`, 'videos')); imageApercu.hidden = false; } catch { imageApercu.hidden = true; }
+  };
+  const enBase64 = (blob) => new Promise((ok, ko) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = ko; r.readAsDataURL(blob); });
+  const shaDe = (fichier) => gh.api(`${racineDepot}/contents/${encodeURIComponent(fichier)}?ref=videos`).then((x) => x.sha).catch(() => undefined);
+  const prendreApercu = async (b, v) => {
+    b.disabled = true;
+    try {
+      v.pause();
+      const toile = document.createElement('canvas');
+      toile.width = v.videoWidth; toile.height = v.videoHeight;
+      toile.getContext('2d').drawImage(v, 0, 0);
+      const jpg = await new Promise((ok) => toile.toBlob(ok, 'image/jpeg', 0.9));
+      const sec = Math.round(v.currentTime * 10) / 10;
+      await gh.api(`${racineDepot}/contents/${encodeURIComponent(`${date}.jpg`)}`, {methode: 'PUT',
+        corps: {message: `Aperçu choisi dans le Studio : ${date} (${sec} s)`, branch: 'videos', content: await enBase64(jpg), sha: await shaDe(`${date}.jpg`)}});
+      const frais = (await gh.lireJson(depot, `${date}.json`, 'videos').catch(() => null)) ?? {data: {...meta}};
+      const nouveau = {...frais.data, apercuSec: sec, apercuChoisi: true};
+      await gh.api(`${racineDepot}/contents/${encodeURIComponent(`${date}.json`)}`, {methode: 'PUT',
+        corps: {message: `Aperçu : ${date}`, branch: 'videos', content: btoa(unescape(encodeURIComponent(`${JSON.stringify(nouveau, null, 2)}\n`))), sha: frais.sha ?? await shaDe(`${date}.json`)}});
+      if (nouveau.youtube) {
+        await gh.lancer(depot, 'miniature.yml', {date});
+        toast('Aperçu enregistré : la miniature YouTube change dans 1 à 2 minutes.', 'ok');
+      } else toast('Aperçu enregistré : il sera utilisé à la publication.', 'ok');
+      montrerApercu();
+    } catch (e) { toast(e.message, 'erreur'); }
+    b.disabled = false;
+  };
+  const allerA = (v, sec) => { v.currentTime = sec; v.pause(); };
+  const boutonsApercu = (v) => h('div', {},
+    h('p', {class: 'petit'}, 'Pour changer l’aperçu : mets la vidéo en pause sur la bonne image, puis appuie sur « Prendre cette image ».'),
+    h('div', {class: 'boutons'},
+      meta.apercuQuestion != null ? h('button', {class: 'mini', onclick: () => allerA(v, meta.apercuQuestion)}, '❓ La question') : null,
+      meta.apercuVerset != null ? h('button', {class: 'mini', onclick: () => allerA(v, meta.apercuVerset)}, '📖 Le verset') : null,
+      h('button', {class: 'principal', onclick: (e) => prendreApercu(e.currentTarget, v)}, '📸 Prendre cette image comme aperçu')),
+    meta.youtube || meta.instagram ? h('p', {class: 'petit'}, 'Déjà publiée : seule la miniature YouTube peut encore changer (Instagram et Facebook gardent la leur).') : null);
+  if (!estImage) {
+    imageApercu.hidden = true;
+    zoneApercu.append(h('div', {class: 'etiquette'}, '🖼 Aperçu (miniature)'), imageApercu);
+    montrerApercu();
+  }
+
   return h('section', {class: 'bloc video'},
     h('h3', {}, titre ?? `🎬 ${libelleCle(date)}`, ['brouillon', 'exemple'].includes(meta.statut) ? h('span', {class: 'badge statut brouillon'}, 'TEST') : null),
     meta.titre ? h('p', {}, h('b', {}, meta.titre)) : null,
@@ -622,6 +671,7 @@ const carteVideo = async (depot, fichier, prefixe = 'tech-en-60', titre = null) 
       meta.instagram ? h('a', {href: meta.instagram, target: '_blank', rel: 'noopener'}, 'Instagram ↗') : null,
       dejaTikTok ? h('span', {class: 'petit'}, `✔ envoyée sur TikTok ${depuis(new Date(dejaTikTok).toISOString())}`) : null) : null,
     lecteur.appendChild(h('button', {class: 'principal', onclick: (e) => charger(e.currentTarget)}, `${estImage ? '🖼 Afficher l’image' : '▶ Afficher la vidéo'} (${taille(fichier.size)})`)) && lecteur,
+    estImage ? null : zoneApercu,
     meta.description ? h('div', {class: 'boutons'},
       h('button', {class: 'mini', onclick: () => copier(meta.titre ?? '')}, '📋 Copier le titre'),
       h('button', {class: 'mini', onclick: () => copier(meta.description)}, '📋 Copier la description')) : null,
@@ -921,7 +971,7 @@ const vueReglages = () => {
     h('section', {class: 'bloc'},
       h('h3', {}, '📲 Installer l\'app'),
       boutonInstaller ?? h('p', {class: 'petit'}, 'Android / Chrome : menu ⋮ → « Installer l\'application ». iPhone : bouton Partager → « Sur l\'écran d\'accueil ».')),
-    h('p', {class: 'petit centre'}, 'Studio · version 3.15'));
+    h('p', {class: 'petit centre'}, 'Studio · version 3.16'));
 };
 
 // ---------- Installation (PWA) ----------
