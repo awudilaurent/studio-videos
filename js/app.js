@@ -7,7 +7,7 @@ import {vueLecture, vueVoix} from './voix.js';
 
 // ---------- Réglages ----------
 const CLE_CONFIG = 'studio.config';
-const DEFAUT = {token: '', proprietaire: 'awudilaurent', depotTech: 'actu-tech-ia', depotVerset: 'verset-du-jour', workflowVerset: 'quotidien.yml'};
+const DEFAUT = {token: '', proprietaire: 'awudilaurent', depotTech: 'actu-tech-ia', depotVerset: 'verset-du-jour', workflowVerset: 'quotidien.yml', proprietaireSport: 'blkellylaurent-prog', depotSport: 'coup-denvoi'};
 let cfg = {...DEFAUT, ...JSON.parse(localStorage.getItem(CLE_CONFIG) || '{}')};
 let gh = creerClient(cfg);
 const enregistrerConfig = () => { localStorage.setItem(CLE_CONFIG, JSON.stringify(cfg)); gh = creerClient(cfg); };
@@ -27,7 +27,7 @@ const local = {
 };
 
 // ---------- Navigation ----------
-const ONGLETS = [['tech', 'Tech en 60'], ['verset', 'Verset du jour'], ['stats', '📊 Stats'], ['voix', '🎙 Voix'], ['reglages', '⚙']];
+const ONGLETS = [['tech', 'Tech en 60'], ['verset', 'Verset du jour'], ['sport', 'Coup d’Envoi'], ['stats', '📊 Stats'], ['voix', '🎙 Voix'], ['reglages', '⚙']];
 const nav = () => vider(document.getElementById('onglets'), ONGLETS.map(([id, nom]) =>
   h('a', {href: `#${id}`, class: id === onglet ? 'actif' : ''}, nom)));
 
@@ -40,6 +40,7 @@ const afficher = async () => {
   try {
     if (onglet === 'tech') await vueTech();
     else if (onglet === 'verset') await vueVerset();
+    else if (onglet === 'sport') await vueSport();
     else if (onglet === 'stats') await vueStats();
     else if (onglet === 'voix') await vueVoix({gh, cfg, main, afficher, suivre});
     else if (onglet.startsWith('lire-')) await vueLecture({gh, cfg, main, afficher, suivre, cle: onglet.slice(5)});
@@ -686,6 +687,34 @@ const listeVideos = (videos, surChoix = (d) => { dateTech = d.slice(0, 10); edit
     const d = sansExt(f.name);
     return h('li', {}, h('a', {href: '#', onclick: (e) => { e.preventDefault(); surChoix(d); window.scrollTo({top: 0}); }}, libelle(d)), h('span', {class: 'petit'}, taille(f.size)));
   }));
+};
+
+// ====================================================================================
+// COUP D'ENVOI (foot) : dépôt public, lu sans clé
+// ====================================================================================
+const vueSport = async () => {
+  vider(main, h('p', {class: 'chargement'}, 'Chargement…'));
+  const base = `https://raw.githubusercontent.com/${cfg.proprietaireSport}/${cfg.depotSport}/main`;
+  const r = await fetch(`${base}/data/publications.json`, {cache: 'no-store'});
+  const pub = r.ok ? await r.json() : {chaine: {}, videos: []};
+  const videos = [...(pub.videos ?? [])].sort((a, b) => b.date.localeCompare(a.date));
+  vider(main,
+    h('section', {class: 'bloc'},
+      h('h3', {}, '⚽ Coup d’Envoi'),
+      h('p', {}, 'Tout le foot en une minute, chaque matin : le grand résultat ou match, une info Afrique, une histoire insolite. Sources toujours citées.'),
+      h('div', {class: 'boutons'},
+        pub.chaine?.youtube ? h('a', {href: pub.chaine.youtube, target: '_blank', rel: 'noopener', class: 'bouton'}, '▶ Ma chaîne YouTube') : null,
+        h('a', {href: `https://github.com/${cfg.proprietaireSport}/${cfg.depotSport}`, target: '_blank', rel: 'noopener', class: 'bouton'}, 'Le dépôt GitHub ↗'))),
+    h('section', {class: 'bloc'},
+      h('h3', {}, 'Vidéos publiées'),
+      videos.length ? videos.map((v) => h('div', {class: 'ligne'},
+        h('p', {}, h('b', {}, dateFr(v.date)), ' · ', v.titre),
+        h('p', {class: 'petit'}, `Sources : ${(v.sources ?? []).join(', ')}`),
+        v.youtube ? h('a', {href: v.youtube, target: '_blank', rel: 'noopener', class: 'petit'}, 'Voir sur YouTube ↗') : null))
+        : h('p', {class: 'petit'}, 'Aucune vidéo publiée pour l’instant.')),
+    h('section', {class: 'bloc'},
+      h('h3', {}, 'À venir'),
+      h('p', {class: 'petit'}, 'Pour l’instant, les vidéos sont fabriquées sur l’ordinateur avec Claude. Le choix automatique des infos du matin, la validation ici et la publication automatique arrivent ensuite.')));
 };
 
 // ====================================================================================
