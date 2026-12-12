@@ -7,9 +7,13 @@ import {vueLecture, vueVoix} from './voix.js';
 
 // ---------- Réglages ----------
 const CLE_CONFIG = 'studio.config';
-const DEFAUT = {token: '', proprietaire: 'awudilaurent', depotTech: 'actu-tech-ia', depotVerset: 'verset-du-jour', workflowVerset: 'quotidien.yml', proprietaireSport: 'blkellylaurent-prog', depotSport: 'coup-denvoi'};
+const DEFAUT = {token: '', proprietaire: 'awudilaurent', depotTech: 'actu-tech-ia', depotVerset: 'verset-du-jour', workflowVerset: 'quotidien.yml', proprietaireSport: 'blkellylaurent-prog', depotSport: 'coup-denvoi', tokenSport: ''};
 let cfg = {...DEFAUT, ...JSON.parse(localStorage.getItem(CLE_CONFIG) || '{}')};
 let gh = creerClient(cfg);
+// Compte du foot (blkellylaurent-prog) : sa propre clé ; sans elle, la clé du Studio sert à lire le dépôt public
+const cfgSport = {get proprietaire() { return cfg.proprietaireSport; }, get token() { return cfg.tokenSport || cfg.token; }};
+const ghSport = creerClient(cfgSport);
+const ghDe = (depot) => (depot === cfg.depotSport ? ghSport : gh);
 const enregistrerConfig = () => { localStorage.setItem(CLE_CONFIG, JSON.stringify(cfg)); gh = creerClient(cfg); };
 
 const main = document.getElementById('contenu');
@@ -570,6 +574,7 @@ const rendreEditeur = (zone, date, modele, shaInitial, titres, nonEnregistre) =>
 
 // ---------- Vidéos ----------
 const carteVideo = async (depot, fichier, prefixe = 'tech-en-60', titre = null) => {
+  const gh = ghDe(depot);
   const date = sansExt(fichier.name);
   const estImage = fichier.name.endsWith('.jpg');
   const meta = (await gh.lireJson(depot, `${date}.json`, 'videos').catch(() => null))?.data ?? {};
@@ -620,7 +625,7 @@ const carteVideo = async (depot, fichier, prefixe = 'tech-en-60', titre = null) 
   // Aperçu (miniature YouTube, couverture Instagram) : l'image actuelle, et le choix d'une autre image de la vidéo
   const zoneApercu = h('div', {class: 'apercu'});
   const imageApercu = h('img', {class: 'apercu-image', alt: 'Aperçu actuel'});
-  const racineDepot = `/repos/${encodeURIComponent(cfg.proprietaire)}/${encodeURIComponent(depot)}`;
+  const racineDepot = `/repos/${encodeURIComponent(depot === cfg.depotSport ? cfg.proprietaireSport : cfg.proprietaire)}/${encodeURIComponent(depot)}`;
   const montrerApercu = async () => {
     try { imageApercu.src = URL.createObjectURL(await gh.blob(depot, `${date}.jpg`, 'videos')); imageApercu.hidden = false; } catch { imageApercu.hidden = true; }
   };
@@ -692,29 +697,103 @@ const listeVideos = (videos, surChoix = (d) => { dateTech = d.slice(0, 10); edit
 // ====================================================================================
 // COUP D'ENVOI (foot) : dépôt public, lu sans clé
 // ====================================================================================
+const EDITIONS_SPORT = [
+  {id: 'matin', nom: '🌅 Matin', cle: (d) => d, prepa: '5 h 17', sortie: '6 h', contenu: 'Le point foot : grand résultat, gros match, chiffre, Afrique, insolite'},
+  {id: 'midi', nom: '☀️ Midi', cle: (d) => `${d}-midi`, prepa: '11 h 17', sortie: '12 h', contenu: 'Le gros match : affiche, enjeu, chiffre'},
+  {id: 'soir', nom: '🌙 Soir', cle: (d) => `${d}-soir`, prepa: '20 h 17', sortie: '21 h', contenu: 'Les résultats de la journée'},
+];
 const vueSport = async () => {
   vider(main, h('p', {class: 'chargement'}, 'Chargement…'));
-  const base = `https://raw.githubusercontent.com/${cfg.proprietaireSport}/${cfg.depotSport}/main`;
-  const r = await fetch(`${base}/data/publications.json`, {cache: 'no-store'});
-  const pub = r.ok ? await r.json() : {chaine: {}, videos: []};
-  const videos = [...(pub.videos ?? [])].sort((a, b) => b.date.localeCompare(a.date));
+  const D = cfg.depotSport;
+  const base = `https://raw.githubusercontent.com/${cfg.proprietaireSport}/${D}/main`;
+  const [rp, reglages, fichiers] = await Promise.all([
+    fetch(`${base}/data/publications.json`, {cache: 'no-store'}).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+    fetch(`${base}/data/reglages.json`, {cache: 'no-store'}).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+    ghSport.liste(D, '', 'videos').catch(() => null),
+  ]);
+  const pub = rp ?? {chaine: {}, videos: []};
+  const auto = reglages?.publication_auto === true;
+  const toutes = medias(fichiers).filter((f) => /^\d{4}-\d{2}-\d{2}(-midi|-soir)?\.(mp4|jpg)$/.test(f.name))
+    .sort((a, b) => `${sansExt(b.name).slice(0, 10)}${{matin: 0, midi: 1, soir: 2}[sansExt(b.name).slice(11) || 'matin']}`.localeCompare(`${sansExt(a.name).slice(0, 10)}${{matin: 0, midi: 1, soir: 2}[sansExt(a.name).slice(11) || 'matin']}`));
+  const aujourdhui = new Date().toISOString().slice(0, 10);
+  const avecCle = !!cfg.tokenSport;
+  const besoinCle = () => { toast('Ajoute d’abord la clé du compte foot dans ⚙ Réglages.', 'erreur'); location.hash = '#reglages'; };
+
+  const basculer = async (b) => {
+    if (!avecCle) return besoinCle();
+    const nouveau = !auto;
+    if (!confirm(nouveau ? 'Activer la publication automatique ?\n\nChaque vidéo (matin, midi, soir) sera publiée sur YouTube toute seule, sans que tu la regardes avant.' : 'Arrêter la publication automatique ?\n\nLes vidéos seront toujours fabriquées, mais resteront « à valider » : tu les publies toi-même d’ici.')) return;
+    b.disabled = true;
+    try {
+      const cur = await ghSport.lireJson(D, 'data/reglages.json');
+      await ghSport.ecrireJson(D, 'data/reglages.json', {...(cur?.data ?? {}), publication_auto: nouveau}, cur?.sha, `Publication automatique : ${nouveau ? 'activée' : 'arrêtée'} depuis le Studio`);
+      toast(nouveau ? 'Publication automatique activée ✔' : 'Publication automatique arrêtée ✔', 'ok');
+      vueSport();
+    } catch (e) { toast(e.message, 'erreur'); b.disabled = false; }
+  };
+  const fabriquer = async (b, e) => {
+    if (!avecCle) return besoinCle();
+    if (!confirm(`Fabriquer maintenant l’édition « ${e.nom} » d’aujourd’hui ?\n\n${auto ? 'Elle sera ensuite publiée sur YouTube automatiquement.' : 'Elle restera à valider.'}`)) return;
+    b.disabled = true;
+    try { await ghSport.lancer(D, 'quotidien.yml', {date: aujourdhui, edition: e.id, refaire: 'true'}); toast('C’est parti : la vidéo arrive dans 3 à 5 min.', 'ok'); }
+    catch (er) { toast(er.message, 'erreur'); }
+    b.disabled = false;
+  };
+  const publier = async (b, cle) => {
+    if (!avecCle) return besoinCle();
+    if (!confirm(`Publier la vidéo « ${cle} » sur YouTube maintenant ?\n\nTu confirmes l’avoir regardée.`)) return;
+    b.disabled = true;
+    try { await ghSport.lancer(D, 'publier.yml', {date: cle, valide: 'true'}); toast('Publication lancée : elle est en ligne dans 1 à 2 min.', 'ok'); }
+    catch (er) { toast(er.message, 'erreur'); }
+    b.disabled = false;
+  };
+
+  const cartes = h('div');
+  const nomsDuJour = new Set(toutes.map((f) => sansExt(f.name)));
   vider(main,
     h('section', {class: 'bloc'},
       h('h3', {}, '⚽ Coup d’Envoi'),
-      h('p', {}, 'Tout le foot en une minute, chaque matin : le grand résultat ou match, une info Afrique, une histoire insolite. Sources toujours citées.'),
+      h('p', {}, 'Tout le foot, 3 vidéos par jour. Sources toujours citées.'),
       h('div', {class: 'boutons'},
         pub.chaine?.youtube ? h('a', {href: pub.chaine.youtube, target: '_blank', rel: 'noopener', class: 'bouton'}, '▶ Ma chaîne YouTube') : null,
-        h('a', {href: `https://github.com/${cfg.proprietaireSport}/${cfg.depotSport}`, target: '_blank', rel: 'noopener', class: 'bouton'}, 'Le dépôt GitHub ↗'))),
+        h('a', {href: `https://github.com/${cfg.proprietaireSport}/${D}`, target: '_blank', rel: 'noopener', class: 'bouton'}, 'Le dépôt GitHub ↗'))),
     h('section', {class: 'bloc'},
-      h('h3', {}, 'Vidéos publiées'),
-      videos.length ? videos.map((v) => h('div', {class: 'ligne'},
-        h('p', {}, h('b', {}, dateFr(v.date)), ' · ', v.titre),
+      h('h3', {}, auto ? '🟢 Publication automatique : activée' : '🟠 Publication automatique : arrêtée'),
+      h('p', {class: 'petit'}, auto
+        ? 'Chaque vidéo est publiée sur YouTube toute seule une fois fabriquée. Tu peux l’arrêter à tout moment : les vidéos restent alors à valider ici.'
+        : 'Les vidéos sont fabriquées mais ne partent pas toutes seules : tu les publies avec le bouton « Publier » de chaque vidéo.'),
+      h('div', {class: 'boutons'}, h('button', {class: auto ? 'discret' : 'principal', onclick: (e) => basculer(e.currentTarget)}, auto ? '⏸ Arrêter la publication automatique' : '▶ Reprendre la publication automatique')),
+      avecCle ? null : h('p', {class: 'petit'}, '⚠ Pour la changer d’ici, ajoute la clé du compte foot dans ⚙ Réglages.')),
+    h('section', {class: 'bloc'},
+      h('h3', {}, '🗓 Fréquence : 3 vidéos par jour (heure GMT)'),
+      EDITIONS_SPORT.map((e) => {
+        const cle = e.cle(aujourdhui);
+        const prete = nomsDuJour.has(cle);
+        return h('div', {class: 'ligne'},
+          h('p', {}, h('b', {}, e.nom), ` · fabriquée vers ${e.prepa}, en ligne vers ${e.sortie} · `, prete ? '✔ prête aujourd’hui' : '⏳ pas encore faite aujourd’hui'),
+          h('p', {class: 'petit'}, e.contenu),
+          h('div', {class: 'boutons'}, h('button', {class: 'mini', onclick: (ev) => fabriquer(ev.currentTarget, e)}, prete ? '🔁 La refaire maintenant' : '⚡ La faire maintenant')));
+      })),
+    h('section', {class: 'bloc'}, h('h3', {}, 'Dernières vidéos'), cartes),
+    h('section', {class: 'bloc'},
+      h('h3', {}, 'Déjà publiées sur YouTube'),
+      (pub.videos ?? []).length ? [...pub.videos].sort((a, b) => b.date.localeCompare(a.date)).map((v) => h('div', {class: 'ligne'},
+        h('p', {}, h('b', {}, dateFr(v.date.slice(0, 10))), ' · ', v.titre),
         h('p', {class: 'petit'}, `Sources : ${(v.sources ?? []).join(', ')}`),
         v.youtube ? h('a', {href: v.youtube, target: '_blank', rel: 'noopener', class: 'petit'}, 'Voir sur YouTube ↗') : null))
-        : h('p', {class: 'petit'}, 'Aucune vidéo publiée pour l’instant.')),
-    h('section', {class: 'bloc'},
-      h('h3', {}, 'À venir'),
-      h('p', {class: 'petit'}, 'Pour l’instant, les vidéos sont fabriquées sur l’ordinateur avec Claude. Le choix automatique des infos du matin, la validation ici et la publication automatique arrivent ensuite.')));
+        : h('p', {class: 'petit'}, 'Aucune vidéo publiée pour l’instant.')));
+
+  // Cartes vidéo (lecteur, titre, liens), avec le bouton « Publier » quand elle n'est pas encore en ligne
+  if (!toutes.length) { vider(cartes, h('p', {class: 'petit'}, 'Aucune vidéo prête pour l’instant : la prochaine arrive à l’heure indiquée ci-dessus.')); return; }
+  vider(cartes);
+  for (const f of toutes.slice(0, 6)) {
+    const cle = sansExt(f.name);
+    const e = EDITIONS_SPORT.find((x) => x.id === (cle.slice(11) || 'matin'));
+    const carte = await carteVideo(D, f, 'coup-denvoi', `🎬 ${dateFr(cle.slice(0, 10))} · ${e?.nom ?? ''}`);
+    const dejaEnLigne = carte.querySelector('a[href*="youtube.com"]');
+    if (!dejaEnLigne) carte.append(h('div', {class: 'boutons'}, h('button', {class: 'principal', onclick: (ev) => publier(ev.currentTarget, cle)}, '🚀 Publier sur YouTube')));
+    cartes.append(carte);
+  }
 };
 
 // ====================================================================================
@@ -986,6 +1065,9 @@ const vueReglages = () => {
         h('li', {}, 'Permissions : clique sur ', h('b', {}, '« Add permissions »'), ' et ajoute ', h('b', {}, 'Actions'), ' et ', h('b', {}, 'Contents'), ', chacune en ', h('b', {}, 'Read and write'), '.'),
         h('li', {}, 'Clique « Generate token », copie la clé et colle-la ci-dessous.')),
       champ('token', 'Clé GitHub (commence par github_pat_)', 'password'),
+      h('h3', {}, '⚽ Clé du compte foot'),
+      h('p', {class: 'petit'}, 'Pour Coup d’Envoi (compte blkellylaurent-prog) : même chose, en choisissant le dépôt coup-denvoi (Actions et Contents en Read and write). Sert à lancer et publier les vidéos de foot, et à couper la publication automatique.'),
+      champ('tokenSport', 'Clé GitHub du compte foot', 'password'),
       h('div', {class: 'boutons'},
         h('button', {class: 'principal', onclick: async () => { enregistrerConfig(); await tester(); }}, 'Enregistrer et tester'),
         h('button', {class: 'discret', onclick: () => { if (confirm('Effacer la clé de cet appareil ?')) { cfg.token = ''; enregistrerConfig(); vueReglages(); } }}, 'Effacer la clé')),
