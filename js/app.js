@@ -67,20 +67,20 @@ const carteExecution = (run, taches) => {
 };
 
 // Attend qu'une exécution démarre (après un clic) puis suit ses étapes jusqu'à la fin
-const suivre = ({depot, workflow, filtre, depuisT, zone, titre, auFini}) => {
+const suivre = ({depot, workflow, filtre, depuisT, zone, titre, auFini, client = gh, proprio = cfg.proprietaire}) => {
   let idRun = null;
   const tour = async () => {
     try {
       let run;
       if (!idRun) {
-        const runs = await gh.executions(depot, workflow, 10);
+        const runs = await client.executions(depot, workflow, 10);
         run = runs.find((r) => filtre(r) && new Date(r.created_at).getTime() >= depuisT - 90_000);
         if (!run) { vider(zone, h('section', {class: 'bloc attente'}, h('h3', {}, titre), h('p', {}, '⏳ Démarrage sur GitHub… (jusqu\'à 1 minute)'))); return; }
         idRun = run.id;
       } else {
-        run = await gh.api(`/repos/${cfg.proprietaire}/${depot}/actions/runs/${idRun}`);
+        run = await client.api(`/repos/${proprio}/${depot}/actions/runs/${idRun}`);
       }
-      const taches = await gh.taches(depot, idRun).catch(() => []);
+      const taches = await client.taches(depot, idRun).catch(() => []);
       vider(zone, h('section', {class: 'bloc attente'}, h('h3', {}, titre), carteExecution(run, taches)));
       if (run.status === 'completed') {
         arreterSuivis();
@@ -735,22 +735,33 @@ const vueSport = async () => {
     if (!avecCle) return besoinCle();
     if (!confirm(`Fabriquer maintenant l’édition « ${e.nom} » d’aujourd’hui ?\n\n${auto ? 'Elle sera ensuite publiée sur YouTube automatiquement.' : 'Elle restera à valider.'}`)) return;
     b.disabled = true;
-    try { await ghSport.lancer(D, 'quotidien.yml', {date: aujourdhui, edition: e.id, refaire: 'true'}); toast('C’est parti : la vidéo arrive dans 3 à 5 min.', 'ok'); }
-    catch (er) { toast(er.message, 'erreur'); }
+    try {
+      const t0 = Date.now();
+      await ghSport.lancer(D, 'quotidien.yml', {date: aujourdhui, edition: e.id, refaire: 'true'});
+      toast('C’est parti : la vidéo arrive dans 3 à 5 min.', 'ok');
+      suivreSport('quotidien.yml', t0, `⚙️ ${e.nom} en fabrication (3 à 5 min)`);
+    } catch (er) { toast(er.message, 'erreur'); }
     b.disabled = false;
   };
   const publier = async (b, cle) => {
     if (!avecCle) return besoinCle();
     if (!confirm(`Publier la vidéo « ${cle} » sur YouTube maintenant ?\n\nTu confirmes l’avoir regardée.`)) return;
     b.disabled = true;
-    try { await ghSport.lancer(D, 'publier.yml', {date: cle, valide: 'true'}); toast('Publication lancée : elle est en ligne dans 1 à 2 min.', 'ok'); }
+    try {
+      const t0 = Date.now();
+      await ghSport.lancer(D, 'publier.yml', {date: cle, valide: 'true'}); toast('Publication lancée : elle est en ligne dans 1 à 2 min.', 'ok');
+      suivreSport('publier.yml', t0, '🚀 Publication en cours (1 à 2 min)');
+    }
     catch (er) { toast(er.message, 'erreur'); }
     b.disabled = false;
   };
 
   const cartes = h('div');
+  const zoneSuivi = h('div');
+  const suivreSport = (workflow, depuisT, titre, recharger = true) => suivre({depot: D, workflow, filtre: () => true, depuisT, zone: zoneSuivi, titre, client: ghSport, proprio: cfg.proprietaireSport, auFini: () => { if (recharger) vueSport(); }});
   const nomsDuJour = new Set(toutes.map((f) => sansExt(f.name)));
   vider(main,
+    zoneSuivi,
     h('section', {class: 'bloc'},
       h('h3', {}, '⚽ Coup d’Envoi'),
       h('p', {}, 'Tout le foot, 3 vidéos par jour. Sources toujours citées.'),
@@ -782,6 +793,17 @@ const vueSport = async () => {
         h('p', {class: 'petit'}, `Sources : ${(v.sources ?? []).join(', ')}`),
         v.youtube ? h('a', {href: v.youtube, target: '_blank', rel: 'noopener', class: 'petit'}, 'Voir sur YouTube ↗') : null))
         : h('p', {class: 'petit'}, 'Aucune vidéo publiée pour l’instant.')));
+
+  // Si une fabrication ou une publication est en cours (ou vient d'échouer), on affiche sa progression tout de suite
+  if (avecCle) {
+    const il = Date.now() - 45 * 60_000;
+    for (const [wf, titre] of [['quotidien.yml', '⚙️ Fabrication en cours'], ['publier.yml', '🚀 Publication en cours']]) {
+      ghSport.executions(D, wf, 3).then((runs) => {
+        const r = runs.find((x) => new Date(x.created_at).getTime() > il && (x.status !== 'completed' || x.conclusion === 'failure'));
+        if (r && !zoneSuivi.childNodes.length) suivreSport(wf, new Date(r.created_at).getTime() - 60_000, r.status === 'completed' ? `⚠️ Dernier essai échoué (${wf === 'quotidien.yml' ? 'fabrication' : 'publication'})` : titre);
+      }).catch(() => {});
+    }
+  }
 
   // Cartes vidéo (lecteur, titre, liens), avec le bouton « Publier » quand elle n'est pas encore en ligne
   if (!toutes.length) { vider(cartes, h('p', {class: 'petit'}, 'Aucune vidéo prête pour l’instant : la prochaine arrive à l’heure indiquée ci-dessus.')); return; }
