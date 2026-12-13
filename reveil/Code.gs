@@ -40,6 +40,11 @@ function reveiller() {
     });
     console.log(`${depot} ${JSON.stringify(inputs)} → ${r.getResponseCode() === 204 ? 'lancé' : `erreur ${r.getResponseCode()} ${r.getContentText().slice(0, 200)}`}`);
   };
+  // Éditions mises en pause dans l'app Studio (config.json → pause) : on ne les réveille pas, pour ne pas gaspiller de minutes GitHub
+  const enPause = (depot) => {
+    const r = api(`${depot}/contents/config.json`, {headers: {Authorization: `Bearer ${jeton}`, Accept: 'application/vnd.github.raw+json'}});
+    try { return r.getResponseCode() === 200 ? (JSON.parse(r.getContentText()).pause || []) : []; } catch (e) { return []; }
+  };
   const enCours = (depot, workflow) => {
     const r = api(`${depot}/actions/workflows/${workflow}/runs?per_page=5`);
     if (r.getResponseCode() !== 200) return false;
@@ -48,7 +53,8 @@ function reveiller() {
 
   // Tech en 60 : l'édition est prête si son script existe
   const tech = TECH.find((e) => heure >= e.debut && heure <= e.fin);
-  if (tech) {
+  if (tech && enPause('actu-tech-ia').includes(tech.edition)) console.log(`Tech en 60 (${tech.edition}) : en pause`);
+  else if (tech) {
     const existe = api(`actu-tech-ia/contents/${tech.fichier(jour)}`).getResponseCode() === 200;
     if (existe) console.log(`Tech en 60 (${tech.edition}) : déjà prête`);
     else if (enCours('actu-tech-ia', 'brouillon.yml')) console.log('Tech en 60 : préparation déjà en cours');
@@ -57,7 +63,8 @@ function reveiller() {
 
   // Verset du jour : l'édition est faite si elle figure dans historique.txt
   const verset = VERSET.find((e) => heure >= e.debut && heure <= e.fin);
-  if (verset) {
+  if (verset && enPause('verset-du-jour').includes(verset.edition)) console.log(`Verset (${verset.edition}) : en pause`);
+  else if (verset) {
     const r = api('verset-du-jour/contents/historique.txt', {headers: {Authorization: `Bearer ${jeton}`, Accept: 'application/vnd.github.raw+json'}});
     const fait = r.getResponseCode() === 200 && r.getContentText().split('\n').some((l) => l.startsWith(`${verset.cle(jour)} `));
     if (fait) console.log(`Verset (${verset.edition}) : déjà fait`);
