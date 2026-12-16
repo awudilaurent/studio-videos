@@ -700,8 +700,12 @@ const listeVideos = (videos, surChoix = (d) => { dateTech = d.slice(0, 10); edit
 const EDITIONS_SPORT = [
   {id: 'matin', nom: '🌅 Matin', cle: (d) => d, prepa: '5 h 17', sortie: '6 h', contenu: 'Le point foot : grand résultat, gros match, chiffre, Afrique, insolite'},
   {id: 'midi', nom: '☀️ Midi', cle: (d) => `${d}-midi`, prepa: '11 h 17', sortie: '12 h', contenu: 'Le gros match : affiche, enjeu, chiffre'},
-  {id: 'soir', nom: '🌙 Soir', cle: (d) => `${d}-soir`, prepa: '20 h 17', sortie: '21 h', contenu: 'Les résultats de la journée'},
+  {id: 'soir', nom: '🌙 Soir', cle: (d) => `${d}-soir`, prepa: '22 h 30', sortie: '23 h', contenu: 'Les résultats de la journée (version longue quand les grands clubs ont joué ou s’il y a une surprise)'},
+  {id: 'flash', nom: '🎯 À la demande', cache: true},
 ];
+// Tri chronologique : matin 06h, midi 12h, soir 22h30, vidéo à la demande à son heure de lancement
+const cleTri = (n) => `${n.slice(0, 10)}${{'': '0600', midi: '1200', soir: '2230'}[n.slice(11)] ?? n.slice(17, 21)}`;
+const editionSport = (cle) => (/-flash-/.test(cle) ? 'flash' : cle.slice(11) || 'matin');
 const vueSport = async () => {
   vider(main, h('p', {class: 'chargement'}, 'Chargement…'));
   const D = cfg.depotSport;
@@ -713,8 +717,8 @@ const vueSport = async () => {
   ]);
   const pub = rp ?? {chaine: {}, videos: []};
   const auto = reglages?.publication_auto === true;
-  const toutes = medias(fichiers).filter((f) => /^\d{4}-\d{2}-\d{2}(-midi|-soir)?\.(mp4|jpg)$/.test(f.name))
-    .sort((a, b) => `${sansExt(b.name).slice(0, 10)}${{matin: 0, midi: 1, soir: 2}[sansExt(b.name).slice(11) || 'matin']}`.localeCompare(`${sansExt(a.name).slice(0, 10)}${{matin: 0, midi: 1, soir: 2}[sansExt(a.name).slice(11) || 'matin']}`));
+  const toutes = medias(fichiers).filter((f) => /^\d{4}-\d{2}-\d{2}(-midi|-soir|-flash-\d{4})?\.(mp4|jpg)$/.test(f.name))
+    .sort((a, b) => cleTri(sansExt(b.name)).localeCompare(cleTri(sansExt(a.name))));
   const aujourdhui = new Date().toISOString().slice(0, 10);
   const avecCle = !!cfg.tokenSport;
   const besoinCle = () => { toast('Ajoute d’abord la clé du compte foot dans ⚙ Réglages.', 'erreur'); location.hash = '#reglages'; };
@@ -743,6 +747,23 @@ const vueSport = async () => {
     } catch (er) { toast(er.message, 'erreur'); }
     b.disabled = false;
   };
+  const champSujet = h('input', {type: 'text', placeholder: 'ex. le Barça de ce soir, le Real, le PSG…', maxlength: 80});
+  const casePublier = h('input', {type: 'checkbox', checked: true});
+  const aLaDemande = async (b) => {
+    if (!avecCle) return besoinCle();
+    const sujet = champSujet.value.trim();
+    if (sujet.length < 2) { toast('Écris d’abord le club ou le match (ex. « le Barça de ce soir »).', 'erreur'); champSujet.focus(); return; }
+    if (!confirm(`Fabriquer une vidéo sur « ${sujet} » ?\n\n${casePublier.checked ? 'Elle sera publiée toute seule sur YouTube, Facebook et Instagram.' : 'Elle restera ici, à regarder avant de la publier.'}`)) return;
+    b.disabled = true;
+    try {
+      const t0 = Date.now();
+      await ghSport.lancer(D, 'flash.yml', {sujet, publier: casePublier.checked ? 'true' : 'false'});
+      toast('C’est parti : la vidéo arrive dans 10 à 15 min.', 'ok');
+      champSujet.value = '';
+      suivreSport('flash.yml', t0, `🎯 Vidéo « ${sujet} » en fabrication (10 à 15 min)`);
+    } catch (er) { toast(er.message, 'erreur'); }
+    b.disabled = false;
+  };
   const publier = async (b, cle) => {
     if (!avecCle) return besoinCle();
     if (!confirm(`Publier la vidéo « ${cle} » sur YouTube maintenant ?\n\nTu confirmes l’avoir regardée.`)) return;
@@ -764,10 +785,17 @@ const vueSport = async () => {
     zoneSuivi,
     h('section', {class: 'bloc'},
       h('h3', {}, '⚽ Coup d’Envoi'),
-      h('p', {}, 'Tout le foot, 3 vidéos par jour. Sources toujours citées.'),
+      h('p', {}, 'Tout le foot, 3 vidéos par jour, plus des vidéos à la demande. Sources toujours citées.'),
       h('div', {class: 'boutons'},
         pub.chaine?.youtube ? h('a', {href: pub.chaine.youtube, target: '_blank', rel: 'noopener', class: 'bouton'}, '▶ Ma chaîne YouTube') : null,
         h('a', {href: `https://github.com/${cfg.proprietaireSport}/${D}`, target: '_blank', rel: 'noopener', class: 'bouton'}, 'Le dépôt GitHub ↗'))),
+    h('section', {class: 'bloc'},
+      h('h3', {}, '🎯 Vidéo à la demande'),
+      h('p', {class: 'petit'}, 'Une vidéo complète sur un club ou un match : score, buteurs, passeurs, tournant, stats, classement, prochain match et mon analyse (75 à 88 s).'),
+      champSujet,
+      h('label', {class: 'petit'}, casePublier, ' Publier toute seule une fois prête'),
+      h('div', {class: 'boutons'}, h('button', {class: 'principal', onclick: (e) => aLaDemande(e.currentTarget)}, '🎬 Fabriquer la vidéo')),
+      avecCle ? null : h('p', {class: 'petit'}, '⚠ Ajoute d’abord la clé du compte foot dans ⚙ Réglages.')),
     h('section', {class: 'bloc'},
       h('h3', {}, auto ? '🟢 Publication automatique : activée' : '🟠 Publication automatique : arrêtée'),
       h('p', {class: 'petit'}, auto
@@ -777,7 +805,7 @@ const vueSport = async () => {
       avecCle ? null : h('p', {class: 'petit'}, '⚠ Pour la changer d’ici, ajoute la clé du compte foot dans ⚙ Réglages.')),
     h('section', {class: 'bloc'},
       h('h3', {}, '🗓 Fréquence : 3 vidéos par jour (heure GMT)'),
-      EDITIONS_SPORT.map((e) => {
+      EDITIONS_SPORT.filter((e) => !e.cache).map((e) => {
         const cle = e.cle(aujourdhui);
         const prete = nomsDuJour.has(cle);
         return h('div', {class: 'ligne'},
@@ -797,10 +825,10 @@ const vueSport = async () => {
   // Si une fabrication ou une publication est en cours (ou vient d'échouer), on affiche sa progression tout de suite
   if (avecCle) {
     const il = Date.now() - 45 * 60_000;
-    for (const [wf, titre] of [['quotidien.yml', '⚙️ Fabrication en cours'], ['publier.yml', '🚀 Publication en cours']]) {
+    for (const [wf, titre] of [['quotidien.yml', '⚙️ Fabrication en cours'], ['flash.yml', '🎯 Vidéo à la demande en cours'], ['publier.yml', '🚀 Publication en cours']]) {
       ghSport.executions(D, wf, 3).then((runs) => {
         const r = runs.find((x) => new Date(x.created_at).getTime() > il && (x.status !== 'completed' || x.conclusion === 'failure'));
-        if (r && !zoneSuivi.childNodes.length) suivreSport(wf, new Date(r.created_at).getTime() - 60_000, r.status === 'completed' ? `⚠️ Dernier essai échoué (${wf === 'quotidien.yml' ? 'fabrication' : 'publication'})` : titre);
+        if (r && !zoneSuivi.childNodes.length) suivreSport(wf, new Date(r.created_at).getTime() - 60_000, r.status === 'completed' ? `⚠️ Dernier essai échoué (${wf === 'publier.yml' ? 'publication' : 'fabrication'})` : titre);
       }).catch(() => {});
     }
   }
@@ -810,8 +838,8 @@ const vueSport = async () => {
   vider(cartes);
   for (const f of toutes.slice(0, 6)) {
     const cle = sansExt(f.name);
-    const e = EDITIONS_SPORT.find((x) => x.id === (cle.slice(11) || 'matin'));
-    const carte = await carteVideo(D, f, 'coup-denvoi', `🎬 ${dateFr(cle.slice(0, 10))} · ${e?.nom ?? ''}`);
+    const e = EDITIONS_SPORT.find((x) => x.id === editionSport(cle));
+    const carte = await carteVideo(D, f, 'coup-denvoi', `🎬 ${dateFr(cle.slice(0, 10))} · ${e?.nom ?? ''}${e?.id === 'flash' ? ` ${cle.slice(17, 19)}h${cle.slice(19, 21)}` : ''}`);
     const dejaEnLigne = carte.querySelector('a[href*="youtube.com"]');
     if (!dejaEnLigne) carte.append(h('div', {class: 'boutons'}, h('button', {class: 'principal', onclick: (ev) => publier(ev.currentTarget, cle)}, '🚀 Publier sur YouTube')));
     cartes.append(carte);
