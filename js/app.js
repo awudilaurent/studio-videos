@@ -126,11 +126,14 @@ const cleAttente = (date) => `studio.attente.${date}`;
 const cleBrouillonLocal = (date) => `studio.edition.${date}`;
 const cleChoix = (date) => `studio.choix.${date}`;
 // 3 éditions par jour : matin (3 infos), midi (« Le Zoom »), soir (« Le Flash »)
+// Heure de sortie (GMT, comme à Lomé) : valider = programmer pour cette heure, ou publier tout de suite si elle est passée
+// (mêmes heures que scripts/heures.mjs dans actu-tech-ia et coup-denvoi)
+const heureAVenir = (jour, heure) => heure != null && new Date(`${jour}T${String(heure).padStart(2, '0')}:00:00Z`) - Date.now() > 20 * 60_000;
 const EDITIONS = [
-  {id: 'matin', onglet: '📰 3 infos', nom: 'Tes 3 infos tech du jour', heure: 5, prepa: 'vers 5 h', format: '3 infos, dont 1 Afrique'},
-  {id: 'choc', onglet: '💥 Choc', nom: 'L’info choc', heure: 10, prepa: 'vers 9 h 30', format: '1 image forte en musique, 8 s'},
-  {id: 'midi', onglet: '🔍 Zoom', nom: 'Le Zoom', heure: 12, prepa: 'vers 11 h 30', format: '1 info expliquée en profondeur'},
-  {id: 'soir', onglet: '⚡ Flash', nom: 'Le Flash', heure: 17, prepa: 'vers 16 h 30', format: '4 infos express'},
+  {id: 'matin', onglet: '📰 3 infos', nom: 'Tes 3 infos tech du jour', heure: 5, sortie: 8, prepa: 'vers 5 h', format: '3 infos, dont 1 Afrique'},
+  {id: 'choc', onglet: '💥 Choc', nom: 'L’info choc', heure: 10, sortie: 10, prepa: 'vers 9 h 30', format: '1 image forte en musique, 8 s'},
+  {id: 'midi', onglet: '🔍 Zoom', nom: 'Le Zoom', heure: 12, sortie: 12, prepa: 'vers 11 h 30', format: '1 info expliquée en profondeur'},
+  {id: 'soir', onglet: '⚡ Flash', nom: 'Le Flash', heure: 17, sortie: 17, prepa: 'vers 16 h 30', format: '4 infos express'},
 ];
 const cleDe = (date, ed) => (ed === 'matin' ? date : `${date}-${ed}`);
 const editionDeCle = (cle) => EDITIONS.find((e) => cle.endsWith(`-${e.id}`)) ?? EDITIONS[0];
@@ -256,15 +259,15 @@ const vueTech = async () => {
     const valide = s.statut === 'valide';
     const pret = !!video && !occupe;
     const valider = async (bouton) => {
-      const programme = ed.id !== 'matin' && date === aujourdhui() && h0 < ed.heure;
-      if (!confirm(`Valider et publier « ${ed.nom} » ?${programme ? `\n\nElle sera programmée sur YouTube pour ${ed.heure} h.` : ''}`)) return;
+      const programme = heureAVenir(date, ed.sortie);
+      if (!confirm(`Valider « ${ed.nom} » ?\n\n${programme ? `Elle sortira toute seule à ${ed.sortie} h (heure de Lomé).` : `L’heure prévue (${ed.sortie} h) est passée : elle sera publiée tout de suite.`}`)) return;
       bouton.disabled = true;
       try {
         const frais = await gh.lireJson(D, `data/${cle}.json`);
         await gh.ecrireJson(D, `data/${cle}.json`, {...frais.data, statut: 'valide'}, frais.sha, `Validation : ${cle}`);
         await gh.lancer(D, 'publier.yml', {date: cle});
         local.ecrire(cleAttente(cle), {wf: 'publier.yml', t: Date.now()});
-        toast('Validé ✔ Publication en cours…', 'ok');
+        toast(programme ? `Validé ✔ Elle sortira à ${ed.sortie} h.` : 'Validé ✔ Publication en cours…', 'ok');
         afficher();
       } catch (e) { toast(e.message, 'erreur'); bouton.disabled = false; }
     };
@@ -285,7 +288,7 @@ const vueTech = async () => {
                   h('p', {}, 'La vidéo est validée, mais pas encore publiée sur YouTube.'),
                   h('button', {class: 'principal large', onclick: (e) => lancer(e.currentTarget, 'publier.yml', {date: cle})}, '📤 Publier sur YouTube maintenant')))
         : pret ? h('section', {class: 'bloc valider'},
-          h('button', {class: 'principal large', onclick: (e) => valider(e.currentTarget)}, '✅ Valider et publier'),
+          h('button', {class: 'principal large', onclick: (e) => valider(e.currentTarget)}, heureAVenir(date, ed.sortie) ? `✅ Valider (sortie à ${ed.sortie} h)` : '✅ Valider et publier maintenant'),
           h('p', {class: 'petit centre'}, 'Rien n’est publié tant que tu ne valides pas.')) : null);
   }
 
@@ -671,6 +674,7 @@ const carteVideo = async (depot, fichier, prefixe = 'tech-en-60', titre = null) 
   return h('section', {class: 'bloc video'},
     h('h3', {}, titre ?? `🎬 ${libelleCle(date)}`, ['brouillon', 'exemple'].includes(meta.statut) ? h('span', {class: 'badge statut brouillon'}, 'TEST') : null),
     meta.titre ? h('p', {}, h('b', {}, meta.titre)) : null,
+    meta.enLigneA && new Date(meta.enLigneA) > new Date() ? h('p', {class: 'petit'}, `⏰ Programmée : elle sort à ${new Date(meta.enLigneA).getUTCHours()} h (heure de Lomé) sur YouTube, Facebook et Instagram.`) : null,
     meta.youtube || meta.facebook || meta.instagram || dejaTikTok ? h('p', {class: 'reseaux'},
       meta.youtube ? h('a', {href: meta.youtube, target: '_blank', rel: 'noopener'}, '▶ YouTube ↗') : null,
       meta.facebook ? h('a', {href: meta.facebook, target: '_blank', rel: 'noopener'}, 'Facebook ↗') : null,
@@ -698,9 +702,9 @@ const listeVideos = (videos, surChoix = (d) => { dateTech = d.slice(0, 10); edit
 // COUP D'ENVOI (foot) : dépôt public, lu sans clé
 // ====================================================================================
 const EDITIONS_SPORT = [
-  {id: 'matin', nom: '🌅 Matin', cle: (d) => d, prepa: '5 h 17', sortie: '6 h', contenu: 'Le point foot : grand résultat, gros match, chiffre, Afrique, insolite'},
-  {id: 'midi', nom: '☀️ Midi', cle: (d) => `${d}-midi`, prepa: '11 h 17', sortie: '12 h', contenu: 'Le gros match : affiche, enjeu, chiffre'},
-  {id: 'soir', nom: '🌙 Soir', cle: (d) => `${d}-soir`, prepa: '22 h 30', sortie: '23 h', contenu: 'Les résultats de la journée (version longue quand les grands clubs ont joué ou s’il y a une surprise)'},
+  {id: 'matin', nom: '🌅 Matin', cle: (d) => d, prepa: '5 h 17', sortie: '8 h', heure: 8, contenu: 'Le point foot : grand résultat, gros match, chiffre, Afrique, insolite'},
+  {id: 'midi', nom: '☀️ Midi', cle: (d) => `${d}-midi`, prepa: '11 h 17', sortie: '12 h', heure: 12, contenu: 'Le gros match : affiche, enjeu, chiffre'},
+  {id: 'soir', nom: '🌙 Soir', cle: (d) => `${d}-soir`, prepa: '22 h 30', sortie: '23 h', heure: 23, contenu: 'Les résultats de la journée (version longue quand les grands clubs ont joué ou s’il y a une surprise)'},
   {id: 'flash', nom: '🎯 À la demande', cache: true},
 ];
 // Tri chronologique : matin 06h, midi 12h, soir 22h30, vidéo à la demande à son heure de lancement
@@ -766,12 +770,14 @@ const vueSport = async () => {
   };
   const publier = async (b, cle) => {
     if (!avecCle) return besoinCle();
-    if (!confirm(`Publier la vidéo « ${cle} » sur YouTube maintenant ?\n\nTu confirmes l’avoir regardée.`)) return;
+    const heure = EDITIONS_SPORT.find((x) => x.id === editionSport(cle))?.heure;
+    const programme = heureAVenir(cle.slice(0, 10), heure);
+    if (!confirm(`Valider la vidéo « ${cle} » ?\n\n${programme ? `Elle sortira toute seule à ${heure} h (heure de Lomé).` : 'Elle sera publiée tout de suite.'}\n\nTu confirmes l’avoir regardée.`)) return;
     b.disabled = true;
     try {
       const t0 = Date.now();
-      await ghSport.lancer(D, 'publier.yml', {date: cle, valide: 'true'}); toast('Publication lancée : elle est en ligne dans 1 à 2 min.', 'ok');
-      suivreSport('publier.yml', t0, '🚀 Publication en cours (1 à 2 min)');
+      await ghSport.lancer(D, 'publier.yml', {date: cle, valide: 'true'}); toast(programme ? `Validée ✔ Elle sortira à ${heure} h.` : 'Publication lancée : elle est en ligne dans 1 à 2 min.', 'ok');
+      suivreSport('publier.yml', t0, programme ? '⏰ Programmation en cours (1 à 2 min)' : '🚀 Publication en cours (1 à 2 min)');
     }
     catch (er) { toast(er.message, 'erreur'); }
     b.disabled = false;
@@ -841,7 +847,7 @@ const vueSport = async () => {
     const e = EDITIONS_SPORT.find((x) => x.id === editionSport(cle));
     const carte = await carteVideo(D, f, 'coup-denvoi', `🎬 ${dateFr(cle.slice(0, 10))} · ${e?.nom ?? ''}${e?.id === 'flash' ? ` ${cle.slice(17, 19)}h${cle.slice(19, 21)}` : ''}`);
     const dejaEnLigne = carte.querySelector('a[href*="youtube.com"]');
-    if (!dejaEnLigne) carte.append(h('div', {class: 'boutons'}, h('button', {class: 'principal', onclick: (ev) => publier(ev.currentTarget, cle)}, '🚀 Publier sur YouTube')));
+    if (!dejaEnLigne) carte.append(h('div', {class: 'boutons'}, h('button', {class: 'principal', onclick: (ev) => publier(ev.currentTarget, cle)}, heureAVenir(cle.slice(0, 10), e?.heure) ? `✅ Valider (sortie à ${e.heure} h)` : '🚀 Publier maintenant')));
     cartes.append(carte);
   }
 };
@@ -956,7 +962,7 @@ const vueVerset = async () => {
     zoneVideo,
     h('section', {class: 'bloc'},
       h('h3', {}, '🙏 Verset du jour'),
-      h('p', {class: 'petit'}, 'Fabriqué automatiquement, en ligne chaque jour à 6 h (heure de Lomé).'),
+      h('p', {class: 'petit'}, 'Fabriqué automatiquement, en ligne chaque jour à 8 h (heure de Lomé).'),
       dernier ? carteExecution(dernier, null) : h('p', {}, 'Aucune exécution pour l\'instant.'),
       artefacts.filter((a) => !a.expired).length
         ? h('p', {}, h('a', {href: dernier.html_url, target: '_blank', rel: 'noopener', class: 'bouton principal'}, '⬇ Télécharger la vidéo (sur GitHub)'))
@@ -1132,7 +1138,7 @@ const vueReglages = () => {
     h('section', {class: 'bloc'},
       h('h3', {}, '📲 Installer l\'app'),
       boutonInstaller ?? h('p', {class: 'petit'}, 'Android / Chrome : menu ⋮ → « Installer l\'application ». iPhone : bouton Partager → « Sur l\'écran d\'accueil ».')),
-    h('p', {class: 'petit centre'}, 'Studio · version 3.16'));
+    h('p', {class: 'petit centre'}, 'Studio · version 3.21'));
 };
 
 // ---------- Installation (PWA) ----------
