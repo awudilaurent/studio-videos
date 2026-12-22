@@ -831,13 +831,25 @@ const vueSport = async () => {
         v.youtube ? h('a', {href: v.youtube, target: '_blank', rel: 'noopener', class: 'petit'}, 'Voir sur YouTube ↗') : null))
         : h('p', {class: 'petit'}, 'Aucune vidéo publiée pour l’instant.')));
 
-  // Si une fabrication ou une publication est en cours (ou vient d'échouer), on affiche sa progression tout de suite
+  // Une fabrication ou une publication en cours : on suit sa progression.
+  // Un échec récent : simple encadré fixe, sans suivi (avant, le suivi d'un échec rechargeait la page, qui retrouvait l'échec et recommençait : l'écran redémarrait en boucle)
   if (avecCle) {
     const il = Date.now() - 45 * 60_000;
+    const masques = new Set(local.lire('studio.sport.echecsMasques') ?? []);
     for (const [wf, titre] of [['quotidien.yml', '⚙️ Fabrication en cours'], ['flash.yml', '🎯 Vidéo à la demande en cours'], ['publier.yml', '🚀 Publication en cours']]) {
       ghSport.executions(D, wf, 3).then((runs) => {
         const r = runs.find((x) => new Date(x.created_at).getTime() > il && (x.status !== 'completed' || x.conclusion === 'failure'));
-        if (r && !zoneSuivi.childNodes.length) suivreSport(wf, new Date(r.created_at).getTime() - 60_000, r.status === 'completed' ? `⚠️ Dernier essai échoué (${wf === 'publier.yml' ? 'publication' : 'fabrication'})` : titre);
+        if (!r || zoneSuivi.childNodes.length) return;
+        if (r.status !== 'completed') { suivreSport(wf, new Date(r.created_at).getTime() - 60_000, titre); return; }
+        if (masques.has(r.id)) return;
+        const quoi = wf === 'publier.yml' ? 'La dernière publication' : 'La dernière fabrication';
+        const encadre = h('section', {class: 'bloc erreur'},
+          h('h3', {}, `⚠️ ${quoi} a échoué (${depuis(r.updated_at ?? r.created_at)})`),
+          h('p', {}, wf === 'publier.yml' ? 'Rien n’a été publié. Tu peux réessayer depuis la carte de la vidéo.' : 'Rien n’a été publié. Causes les plus fréquentes : quota Gemini épuisé pour la journée, données de matchs indisponibles, ou aucun script assez juste. La prochaine édition se fera normalement.'),
+          h('div', {class: 'boutons'},
+            h('a', {href: r.html_url, target: '_blank', rel: 'noopener', class: 'bouton'}, 'Voir le détail sur GitHub ↗'),
+            h('button', {class: 'discret', onclick: () => { masques.add(r.id); local.ecrire('studio.sport.echecsMasques', [...masques].slice(-20)); encadre.remove(); }}, 'Masquer')));
+        vider(zoneSuivi, encadre);
       }).catch(() => {});
     }
   }
@@ -1141,7 +1153,7 @@ const vueReglages = () => {
     h('section', {class: 'bloc'},
       h('h3', {}, '📲 Installer l\'app'),
       boutonInstaller ?? h('p', {class: 'petit'}, 'Android / Chrome : menu ⋮ → « Installer l\'application ». iPhone : bouton Partager → « Sur l\'écran d\'accueil ».')),
-    h('p', {class: 'petit centre'}, 'Studio · version 3.22'));
+    h('p', {class: 'petit centre'}, 'Studio · version 3.23'));
 };
 
 // ---------- Installation (PWA) ----------
