@@ -136,9 +136,12 @@ const EDITIONS = [
   {id: 'matin', onglet: '📰 3 infos', nom: 'Tes 3 infos tech du jour', heure: 5, sortie: 8, prepa: 'vers 5 h', format: '3 infos, dont 1 Afrique'},
   {id: 'choc', onglet: '💥 Choc', nom: 'L’info choc', heure: 10, sortie: 10, prepa: 'vers 9 h 30', format: '1 image forte en musique, 8 s'},
   {id: 'midi', onglet: '🔍 Zoom', nom: 'Le Zoom', heure: 12, sortie: 12, prepa: 'vers 11 h 30', format: '1 info expliquée en profondeur'},
+  // samedi et dimanche seulement
+  {id: 'vrai', onglet: '😄 En vrai', nom: 'La tech en vrai', heure: 5, sortie: 15, prepa: 'le samedi et le dimanche, vers 5 h', format: '1 petite scène drôle et 1 vraie astuce', jours: [6, 0]},
   {id: 'soir', onglet: '⚡ Flash', nom: 'Le Flash', heure: 17, sortie: 17, prepa: 'vers 16 h 30', format: '4 infos express'},
 ];
 const cleDe = (date, ed) => (ed === 'matin' ? date : `${date}-${ed}`);
+const editionsDu = (date) => EDITIONS.filter((e) => !e.jours || e.jours.includes(new Date(`${date}T12:00:00Z`).getUTCDay()));
 const editionDeCle = (cle) => EDITIONS.find((e) => cle.endsWith(`-${e.id}`)) ?? EDITIONS[0];
 const libelleCle = (cle) => { const e = editionDeCle(cle); return `${dateFr(cle.slice(0, 10))}${e.id === 'matin' ? '' : ` · ${e.nom}`}`; };
 
@@ -146,15 +149,16 @@ const vueTech = async () => {
   vider(main, h('p', {class: 'chargement'}, 'Chargement…'));
   const D = cfg.depotTech;
   const date = dateTech;
-  const scripts = await Promise.all(EDITIONS.map((e) => gh.lireJson(D, `data/${cleDe(date, e.id)}.json`).catch(() => null)));
+  const editions = editionsDu(date);
+  const scripts = await Promise.all(editions.map((e) => gh.lireJson(D, `data/${cleDe(date, e.id)}.json`).catch(() => null)));
   const pause = await pauseDe(D);
   // Édition affichée : celle que tu as choisie, sinon la première qui attend ta validation, sinon celle de l'heure
   const h0 = new Date().getUTCHours();
   const parHeure = date !== aujourdhui() ? 'matin' : h0 < 9 ? 'matin' : h0 < 11 ? 'choc' : h0 < 16 ? 'midi' : 'soir';
-  const edId = editionTech ?? EDITIONS[scripts.findIndex((x) => x?.data?.statut === 'a_valider')]?.id ?? parHeure;
-  const ed = EDITIONS.find((e) => e.id === edId);
+  const edId = editionTech ?? editions[scripts.findIndex((x) => x?.data?.statut === 'a_valider')]?.id ?? parHeure;
+  const ed = editions.find((e) => e.id === edId) ?? editions[0];
   const cle = cleDe(date, ed.id);
-  const script = scripts[EDITIONS.indexOf(ed)];
+  const script = scripts[editions.indexOf(ed)];
   const [titres, videos, runsRendu, runsMatin, runsPub] = await Promise.all([
     gh.lireJson(D, `brouillons/${cle}.json`),
     gh.liste(D, '', 'videos').catch(() => null),
@@ -166,7 +170,7 @@ const vueTech = async () => {
   const meta = video ? (await gh.lireJson(D, `${cle}.json`, 'videos').catch(() => null))?.data ?? {} : {};
   const carte = video ? await carteVideo(D, video) : null;
   const pastille = (sc, id) => (!sc ? (pause.includes(id) ? ' ⏸' : '') : sc.data.statut === 'valide' ? ' ✅' : sc.data.statut === 'sans_edition' ? ' ⏸' : sc.data.statut === 'a_valider' ? ' 🟠' : '');
-  const ongletsEditions = h('div', {class: 'onglets-editions'}, EDITIONS.map((e, i) =>
+  const ongletsEditions = h('div', {class: 'onglets-editions'}, editions.map((e, i) =>
     h('button', {class: e.id === ed.id ? 'actif' : '', onclick: () => { editionTech = e.id; afficher(); }}, `${e.onglet}${pastille(scripts[i], e.id)}`)));
 
   const zoneEtat = h('div');
@@ -228,7 +232,7 @@ const vueTech = async () => {
   if (script?.data?.statut === 'sans_edition') {
     vider(zoneJour, h('section', {class: 'bloc'},
       h('h3', {}, `⏸ Pas de vidéo « ${ed.nom} » aujourd’hui`),
-      h('p', {}, `Pas assez d’infos nouvelles (${script.data.raison}). Rien à valider.`),
+      h('p', {}, ed.id === 'vrai' ? script.data.raison : `Pas assez d’infos nouvelles (${script.data.raison}). Rien à valider.`),
       date === aujourdhui() && !occupe ? h('button', {onclick: (e) => lancer(e.currentTarget, 'brouillon.yml', {edition: ed.id, refaire: 'true'})}, '↻ Réessayer quand même') : null));
   } else if (!script && pause.includes(ed.id)) {
     vider(zoneJour, h('section', {class: 'bloc'},
@@ -240,7 +244,7 @@ const vueTech = async () => {
     const bouton = h('button', {class: 'principal large', onclick: (e) => lancer(e.currentTarget, 'brouillon.yml', {edition: ed.id})}, '▶ Préparer la vidéo maintenant');
     vider(zoneJour, h('section', {class: 'bloc'},
       h('h3', {}, `${ed.onglet} · ${ed.nom}`),
-      h('p', {}, `Elle se prépare toute seule ${ed.prepa} (${ed.format} : sujets, texte, voix et vidéo). GitHub est parfois en retard : si elle n’est pas là, lance-la maintenant.`),
+      h('p', {}, `Elle se prépare toute seule ${ed.prepa} (${ed.format}${ed.id === 'vrai' ? '' : ' : sujets, texte, voix et vidéo'}). GitHub est parfois en retard : si elle n’est pas là, lance-la maintenant.`),
       date === aujourdhui() && !occupe ? bouton : null));
     // Secours : l'heure est passée et GitHub n'a rien lancé → l'app le fait toute seule (une fois toutes les 30 min au plus)
     const cleAuto = `studio.auto.tech.${cle}`;
@@ -338,6 +342,19 @@ const scriptModifiable = (s, sha, {date, valide, publie, occupe, nb}) => {
   const fin = copie.scenes.find((x) => x.gabarit === 'fin');
   const parInfo = [];
   for (const sc of copie.scenes) if (sc.info) (parInfo[sc.info - 1] ??= []).push(sc);
+  const vrai = copie.edition === 'vrai';
+  const NOMS_ECRANS = {astuce: '💡 L’astuce', question: '🏁 La question de fin'};
+  // « La tech en vrai » : prendre une autre scène (celle-ci ne reviendra plus)
+  const autreScene = async (b) => {
+    if (!confirm('Prendre une autre scène ?\n\nCelle-ci ne reviendra plus, et la vidéo est refaite.')) return;
+    b.disabled = true;
+    try {
+      await gh.lancer(cfg.depotTech, 'brouillon.yml', {edition: 'vrai', refaire: 'true', date: date.slice(0, 10)});
+      local.ecrire(cleAttente(date), {wf: 'brouillon.yml', t: Date.now()});
+      toast('C’est parti : une autre scène se prépare.', 'ok');
+      afficher();
+    } catch (e) { toast(e.message, 'erreur'); b.disabled = false; }
+  };
   const etat = h('span', {class: 'petit'}, publie ? 'Déjà publiée : le texte n’est plus modifiable.' : '');
   const bouton = h('button', {class: 'principal large', disabled: true, onclick: async () => {
     bouton.disabled = true;
@@ -369,8 +386,8 @@ const scriptModifiable = (s, sha, {date, valide, publie, occupe, nb}) => {
     } catch (e) { toast(e.message, 'erreur'); b.disabled = false; }
   };
   return h('section', {class: 'bloc jour script-modifiable'},
-    h('h3', {}, `📝 Le script du jour (${nb} infos)`, valide ? h('span', {class: 'badge statut valide'}, 'VALIDÉ') : null),
-    h('p', {class: 'petit'}, 'Tout ce qui est écrit et dit dans la vidéo. Corrige directement ici, puis enregistre : la vidéo est refaite avec ton texte.'),
+    h('h3', {}, vrai ? '📝 La petite scène' : `📝 Le script du jour (${nb} infos)`, valide ? h('span', {class: 'badge statut valide'}, 'VALIDÉ') : null),
+    h('p', {class: 'petit'}, vrai ? 'Ce que dit la voix, scène par scène. Tu peux corriger un mot, puis enregistrer : garde le même nombre de phrases, car les images les suivent.' : 'Tout ce qui est écrit et dit dans la vidéo. Corrige directement ici, puis enregistre : la vidéo est refaite avec ton texte.'),
     accroche ? h('div', {class: 'partie'},
       h('div', {class: 'etiquette'}, '⚡ Intro'),
       h('label', {class: 'champ'}, h('span', {}, 'Texte écrit en grand (une ligne par rangée)'),
@@ -391,6 +408,10 @@ const scriptModifiable = (s, sha, {date, valide, publie, occupe, nb}) => {
         scenes.map((sc, j) => sc.voix != null ? h('label', {class: 'champ'}, h('span', {}, scenes.length > 1 ? `🎙 Voix (partie ${j + 1})` : '🎙 Ce que dit la voix'),
           zoneTexte(sc.voix, (v) => { sc.voix = v; }, 3, 'voix')) : null));
     }),
+    vrai ? copie.scenes.map((sc, k) => h('div', {class: 'partie'},
+      h('div', {class: 'etiquette'}, NOMS_ECRANS[sc.ecran] ?? `🎬 Scène ${k + 1}`),
+      h('label', {class: 'champ'}, h('span', {}, '🎙 Ce que dit la voix'), zoneTexte(sc.voix, (v) => { sc.voix = v; }, 3, 'voix')))) : null,
+    vrai && !publie && !valide && !occupe ? h('div', {class: 'boutons retouche'}, h('button', {class: 'mini', onclick: (e) => autreScene(e.currentTarget)}, '🔁 Une autre scène')) : null,
     fin ? h('div', {class: 'partie'},
       h('div', {class: 'etiquette'}, '🏁 Fin'),
       h('label', {class: 'champ'}, h('span', {}, '🎙 Ce que dit la voix'), zoneTexte(fin.voix, (v) => { fin.voix = v; }, 2, 'voix'))) : null,
@@ -688,12 +709,12 @@ const carteVideo = async (depot, fichier, prefixe = 'tech-en-60', titre = null) 
     meta.description ? h('div', {class: 'boutons'},
       h('button', {class: 'mini', onclick: () => copier(meta.titre ?? '')}, '📋 Copier le titre'),
       h('button', {class: 'mini', onclick: () => copier(meta.description)}, '📋 Copier la description')) : null,
-    depot === cfg.depotTech && !estImage ? h('div', {class: 'boutons'}, h('a', {href: `#lire-${date}`, class: 'bouton'}, '🎙 Refaire avec ma voix')) : null);
+    depot === cfg.depotTech && !estImage && !date.endsWith('-vrai') ? h('div', {class: 'boutons'}, h('a', {href: `#lire-${date}`, class: 'bouton'}, '🎙 Refaire avec ma voix')) : null);
 };
 
 const listeVideos = (videos, surChoix = (d) => { dateTech = d.slice(0, 10); editionTech = editionDeCle(d).id; afficher(); }, libelle = libelleCle) => {
-  const ordre = (n) => `${n.slice(0, 10)}${{matin: 0, choc: 1, midi: 2, soir: 3}[editionDeCle(sansExt(n)).id]}`;
-  const mp4 = medias(videos).filter((f) => /^\d{4}-\d{2}-\d{2}(-midi|-soir|-choc|-carte|-serie)?\.(mp4|jpg)$/.test(f.name)).sort((a, b) => ordre(b.name).localeCompare(ordre(a.name)));
+  const ordre = (n) => `${n.slice(0, 10)}${{matin: 0, choc: 1, midi: 2, vrai: 3, soir: 4}[editionDeCle(sansExt(n)).id]}`;
+  const mp4 = medias(videos).filter((f) => /^\d{4}-\d{2}-\d{2}(-midi|-soir|-choc|-vrai|-carte|-serie)?\.(mp4|jpg)$/.test(f.name)).sort((a, b) => ordre(b.name).localeCompare(ordre(a.name)));
   if (!mp4.length) return h('p', {class: 'petit'}, 'Aucune vidéo pour l\'instant.');
   return h('ul', {class: 'liste-videos'}, mp4.map((f) => {
     const d = sansExt(f.name);
@@ -1153,7 +1174,7 @@ const vueReglages = () => {
     h('section', {class: 'bloc'},
       h('h3', {}, '📲 Installer l\'app'),
       boutonInstaller ?? h('p', {class: 'petit'}, 'Android / Chrome : menu ⋮ → « Installer l\'application ». iPhone : bouton Partager → « Sur l\'écran d\'accueil ».')),
-    h('p', {class: 'petit centre'}, 'Studio · version 3.23'));
+    h('p', {class: 'petit centre'}, 'Studio · version 3.24'));
 };
 
 // ---------- Installation (PWA) ----------
