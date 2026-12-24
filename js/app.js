@@ -714,7 +714,7 @@ const carteVideo = async (depot, fichier, prefixe = 'tech-en-60', titre = null) 
 
 const listeVideos = (videos, surChoix = (d) => { dateTech = d.slice(0, 10); editionTech = editionDeCle(d).id; afficher(); }, libelle = libelleCle) => {
   const ordre = (n) => `${n.slice(0, 10)}${{matin: 0, choc: 1, midi: 2, vrai: 3, soir: 4}[editionDeCle(sansExt(n)).id]}`;
-  const mp4 = medias(videos).filter((f) => /^\d{4}-\d{2}-\d{2}(-midi|-soir|-choc|-vrai|-carte|-serie)?\.(mp4|jpg)$/.test(f.name)).sort((a, b) => ordre(b.name).localeCompare(ordre(a.name)));
+  const mp4 = medias(videos).filter((f) => /^\d{4}-\d{2}-\d{2}(-midi|-soir|-choc|-vrai|-carte|-serie|-moment)?\.(mp4|jpg)$/.test(f.name)).sort((a, b) => ordre(b.name).localeCompare(ordre(a.name)));
   if (!mp4.length) return h('p', {class: 'petit'}, 'Aucune vidéo pour l\'instant.');
   return h('ul', {class: 'liste-videos'}, mp4.map((f) => {
     const d = sansExt(f.name);
@@ -902,7 +902,7 @@ const vueVerset = async () => {
   const quotidiens = runs.filter((r) => !estBonus(r));
   const bonusRuns = runs.filter(estBonus);
   const dernier = quotidiens[0];
-  const tous = medias(videos).filter((f) => /^\d{4}-\d{2}-\d{2}(-midi|-soir|-choc|-carte|-serie)?\.(mp4|jpg)$/.test(f.name));
+  const tous = medias(videos).filter((f) => /^\d{4}-\d{2}-\d{2}(-midi|-soir|-choc|-carte|-serie|-moment)?\.(mp4|jpg)$/.test(f.name));
   const mp4 = tous.filter((f) => /^\d{4}-\d{2}-\d{2}\.mp4$/.test(f.name)).sort((a, b) => b.name.localeCompare(a.name));
   const bonus = (videos ?? []).filter((f) => /^\d{4}-\d{2}-\d{2}-bonus\.mp4$/.test(f.name)).sort((a, b) => b.name.localeCompare(a.name))[0];
   const montrer = async (d) => {
@@ -1016,7 +1016,7 @@ const vueVerset = async () => {
         h('span', {}, r.status !== 'completed' ? '⏳' : r.conclusion === 'success' ? '✔' : '✖'),
         h('a', {href: r.html_url, target: '_blank', rel: 'noopener'}, dateFr(r.created_at, true)),
         h('span', {class: 'petit'}, estBonus(r) ? 'bonus' : r.event === 'schedule' ? 'auto' : 'manuel'))))),
-    tous.length ? h('section', {class: 'bloc'}, h('h3', {}, '🗂 Vidéos des 7 derniers jours'), listeVideos(videos, montrer, (d) => `${dateFr(d.slice(0, 10))}${d.endsWith('-midi') ? ' · midi' : d.endsWith('-carte') ? ' · carte' : d.endsWith('-serie') ? ' · série' : d.endsWith('-soir') ? ' · soir' : ''}`)) : null);
+    tous.length ? h('section', {class: 'bloc'}, h('h3', {}, '🗂 Vidéos des 7 derniers jours'), listeVideos(videos, montrer, (d) => `${dateFr(d.slice(0, 10))}${d.endsWith('-midi') ? ' · midi' : d.endsWith('-carte') ? ' · carte' : d.endsWith('-moment') ? ' · moment clé' : d.endsWith('-serie') ? ' · série' : d.endsWith('-soir') ? ' · soir' : ''}`)) : null);
   if (editionEnRetard >= 0) {
     const ed = EDITIONS_V[editionEnRetard];
     local.ecrire(`studio.auto.verset.${jour}-${ed.id}`, Date.now());
@@ -1094,7 +1094,7 @@ const vueStats = async () => {
   const somme = (champ) => pubs.reduce((t, [, p]) => t + ['youtube', 'facebook', 'instagram'].reduce((u, r) => u + (Number(p[r]?.[champ]) || 0), 0), 0);
   const vuesDe = (p) => ['youtube', 'facebook', 'instagram'].reduce((u, r) => u + (Number(p[r]?.vues) || 0), 0);
   const meilleure = pubs.reduce((m, x) => (!m || vuesDe(x[1]) > vuesDe(m[1]) ? x : m), null)?.[0];
-  const libelle = chaineStats === 'tech' ? libelleCle : (c) => `${dateFr(c.slice(0, 10))}${c.length > 10 ? ` · ${{midi: 'Midi', soir: 'Soir', carte: 'Carte du jour', serie: 'Série'}[c.slice(11)] ?? c.slice(11)}` : ''}`;
+  const libelle = chaineStats === 'tech' ? libelleCle : (c) => `${dateFr(c.slice(0, 10))}${c.length > 10 ? ` · ${{midi: 'Midi', soir: 'Soir', carte: 'Carte du jour', serie: 'Série', moment: 'Moment clé'}[c.slice(11)] ?? c.slice(11)}` : ''}`;
   const ligne = (r, nom, st, lien) => {
     if (!st && !lien) return null;
     const bouts = [];
